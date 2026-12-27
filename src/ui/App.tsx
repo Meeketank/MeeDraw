@@ -3,6 +3,9 @@ import { useStore } from '../store'
 import { Splash } from './Splash'
 import { Home } from './Home'
 import { Editor } from './Editor'
+import { useAccount } from '../cloud/account'
+import { start as startSync, openFromDrive } from '../cloud/sync'
+import { pickFile } from '../cloud/drive'
 
 class Boundary extends Component<{ children: ReactNode }, { err: Error | null }> {
   state = { err: null as Error | null }
@@ -12,6 +15,14 @@ class Boundary extends Component<{ children: ReactNode }, { err: Error | null }>
 export function App() {
   const screen = useStore(s => s.screen), go = useStore(s => s.go)
   useEffect(() => { const t = setTimeout(() => { if (useStore.getState().screen === 'splash') go('home') }, 2300); return () => clearTimeout(t) }, [go])
+  const status = useAccount(s => s.status)
+  useEffect(() => { useAccount.getState().start(); startSync() }, [])
+  // a link like /?drive=<file id>: open it once signed in; a file shared with you needs Google's chooser once
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('drive'); if (!id || status === 'idle' || status === 'loading') return
+    if (status !== 'in') { useStore.getState().say('Sign in with Google to open the shared project.'); return }
+    history.replaceState(null, '', location.pathname); void (async () => { if (await openFromDrive(id)) return; try { const p = await pickFile(id); if (p) await openFromDrive(p) } catch (e) { useStore.getState().say((e as Error).message) } })()
+  }, [status])
   return <Boundary>{screen === 'editor' ? <Editor /> : <Home />}{screen === 'splash' && <Splash />}<Toast /></Boundary>
 }
 function Toast() { const t = useStore(s => s.toast); return t ? <div className="toast" role="status">{t}</div> : null }

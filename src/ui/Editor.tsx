@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { useStore, type Tool } from '../store'
 import { useUi } from './ui'
 import { Canvas2D } from './Canvas2D'
-import { Inspector, CodePanel, RunPanel, ReviewPanel, AiPanel, VersionsPanel, ExportPanel, Settings, AgentsPanel } from './Panels'
+import { Inspector, CodePanel, RunPanel, ReviewPanel, AiPanel, VersionsPanel, ExportPanel, Settings, AgentsPanel, SharePanel } from './Panels'
+import { AccountChip } from './Account'
+import { useSync, attach } from '../cloud/sync'
 import { Present } from './Present'
 import { Mark } from './Logo'
 import { imageToStrokes } from '../engine/exporters'
@@ -15,10 +17,10 @@ const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['hand', 'Pa
   ['frame', 'Lane', 'F'], ['process', 'Box', 'R'], ['decision', 'Decision', 'D'], ['start', 'Start/End', 'S'], ['database', 'Database', 'B'], ['service', 'Service', ''], ['io', 'Input/Output', ''], ['note', 'Note', ''], ['text', 'Text', 'T'], ['connect', 'Connect', 'C']]
 const COLORS = ['#4f46e5', '#22d3ee', '#10b981', '#f59e0b', '#ef6a5b', '#ec4899', '#1a1b2e', '#ffffff']
 const LAYOUTS: [LayoutKind, string][] = [['TB', 'Top to bottom'], ['LR', 'Left to right'], ['BT', 'Bottom to top'], ['RL', 'Right to left'], ['radial', 'Radial'], ['circular', 'Circular'], ['grid', 'Grid'], ['force', 'Force directed']]
-const PANELS: [string, string][] = [['props', 'Properties'], ['code', 'Code'], ['run', 'Run'], ['review', 'Review'], ['agents', 'Agents'], ['ai', 'Describe'], ['versions', 'Versions'], ['export', 'Export'], ['settings', 'Settings']]
+const PANELS: [string, string][] = [['props', 'Properties'], ['code', 'Code'], ['run', 'Run'], ['review', 'Review'], ['agents', 'Agents'], ['ai', 'Describe'], ['share', 'Share'], ['versions', 'Versions'], ['export', 'Export'], ['settings', 'Settings']]
 
 export function Editor() {
-  const S = useStore(), { doc, mode, tool, saved, panel, pen } = S, hl = useUi(s => s.hl), [palette, setPalette] = useState(false), [help, setHelp] = useState(false), [present, setPresent] = useState(false), [focus, setFocus] = useState(false), gl = webglOk()
+  const drive = useSync(), S = useStore(), { doc, mode, tool, saved, panel, pen } = S, hl = useUi(s => s.hl), [palette, setPalette] = useState(false), [help, setHelp] = useState(false), [present, setPresent] = useState(false), [focus, setFocus] = useState(false), gl = webglOk()
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return
@@ -31,21 +33,23 @@ export function Editor() {
     }
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h)
   }, [])
+  useEffect(() => { attach(useStore.getState().doc) }, [doc.id])
   useEffect(() => { const t = setInterval(() => { const s = useStore.getState(); if (s.undo.length) s.checkpoint('Auto', true) }, 120000); return () => clearInterval(t) }, [])
   const cmds: [string, string, () => void][] = [['Undo', 'Ctrl+Z', S.doUndo], ['Redo', 'Ctrl+Shift+Z', S.doRedo], ['Make beautiful', '', S.makeBeautiful], ['Pencil sketches to shapes', '', () => S.convertSketches()], ['Make pencil lines solid', '', () => S.solidifySketches()],
     ['Present', '', () => setPresent(true)], ['Switch to 3D', '', () => S.setMode('3d')], ['Switch to 2D', '', () => S.setMode('2d')], ...LAYOUTS.map(([k, n]) => [`Layout: ${n}`, '', () => S.autoLayout(k)] as [string, string, () => void]),
     ...PANELS.map(([k, n]) => [`Open ${n}`, '', () => S.setPanel(k)] as [string, string, () => void]), ['Fit to screen', '', () => window.dispatchEvent(new Event('md-fit'))], ['Save checkpoint', '', () => S.checkpoint('Checkpoint')], ['Home', '', () => S.go('home')], ['Keyboard shortcuts', '?', () => setHelp(true)],
     ['Toggle dark mode', '', () => setPrefs({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' })], ['Toggle grid', '', () => S.flags({ grid: !S.grid })]]
   const pickImage = async (f: File) => { try { S.say('Tracing…'); const pts = await imageToStrokes(f, { threshold: 128 }); if (!pts.length) return S.say('No dark lines found. Try a clearer photo on plain paper'); S.patch(d => { const bx = 0; pts.forEach(p => { p.pts = p.pts.map(q => [q[0] + bx, q[1]]) }); d.strokes.push(...pts) }, true); S.select(pts.map(p => p.id)); S.say(`Traced ${pts.length} line${pts.length > 1 ? 's' : ''}. Try Pencil to shapes`) } catch (e) { S.say((e as Error).message) } }
-  const side = panel ?? (S.sel.length ? 'props' : null), body = { props: <Inspector />, code: <CodePanel />, run: <RunPanel />, review: <ReviewPanel />, agents: <AgentsPanel />, ai: <AiPanel />, versions: <VersionsPanel />, export: <ExportPanel />, settings: <Settings /> }[side ?? 'props']
+  const side = panel ?? (S.sel.length ? 'props' : null), body = { props: <Inspector />, code: <CodePanel />, run: <RunPanel />, review: <ReviewPanel />, agents: <AgentsPanel />, share: <SharePanel />, ai: <AiPanel />, versions: <VersionsPanel />, export: <ExportPanel />, settings: <Settings /> }[side ?? 'props']
   return <div className="editor">
     <div className="top"><button className="ghost" onClick={() => S.go('home')} aria-label="Home"><Mark size={22} /></button>
-      <input className="name" value={doc.name} aria-label="Project name" onChange={e => S.patch(d => { d.name = e.target.value })} /><span className="dim" style={{ fontSize: 12 }}>{saved === 'saved' ? 'Saved' : saved === 'saving' ? 'Saving…' : 'Save failed'}</span><span className="sep" />
+      <input className="name" value={doc.name} aria-label="Project name" onChange={e => S.patch(d => { d.name = e.target.value })} /><span className="dim" style={{ fontSize: 12 }}>{saved === 'saved' ? 'Saved' : saved === 'saving' ? 'Saving…' : 'Save failed'}{drive.link && ' · ' + (drive.state === 'synced' ? 'Drive synced' : drive.state === 'offline' ? 'Drive offline' : drive.state === 'syncing' ? 'Drive…' : drive.state === 'readonly' ? 'View only' : 'Drive')}</span><span className="sep" />
       <button onClick={S.doUndo} disabled={!S.undo.length} title="Undo (Ctrl+Z)">Undo</button><button onClick={S.doRedo} disabled={!S.redo.length}>Redo</button><span className="sep" />
       <button className={mode === '2d' ? 'on' : ''} onClick={() => S.setMode('2d')}>2D</button><button className={mode === '3d' ? 'on' : ''} onClick={() => S.setMode('3d')} disabled={!gl} title={gl ? '' : 'WebGL is not available, staying in 2D'}>3D</button><span className="sep" />
       <button onClick={() => setPresent(true)} disabled={!doc.nodes.length}>Present</button><button onClick={S.makeBeautiful} disabled={!doc.nodes.length}>Make beautiful</button>
       <select aria-label="Auto layout" value="" onChange={e => { if (e.target.value) S.autoLayout(e.target.value as LayoutKind) }}><option value="">Layout…</option>{LAYOUTS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
       <button className="desk" onClick={() => setPalette(true)}>Commands</button><span style={{ flex: 1 }} />
+      <AccountChip />
       {PANELS.map(([k, n]) => <button key={k} className={'desk' + (panel === k ? ' on' : '')} onClick={() => S.setPanel(k)}>{n}</button>)}
       <select className="mob" aria-label="Panels" value={panel ?? ''} onChange={e => S.setPanel(e.target.value || null)}><option value="">Panels…</option>{PANELS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
       <button className="mob" onClick={() => setPalette(true)}>⋯</button></div>

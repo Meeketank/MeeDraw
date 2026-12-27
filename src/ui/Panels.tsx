@@ -12,6 +12,9 @@ import { toSvg, svgToPng, toMarkdown, toCsv, download, printPdf } from '../engin
 import { getPrefs, setPrefs } from '../theme'
 import type { Vars } from '../engine/expr'
 import type { Kind } from '../engine/types'
+import { useAccount } from '../cloud/account'
+import { useSync, saveToDrive, unlink, syncNow, openFromDrive } from '../cloud/sync'
+import { listMine, listPeople, shareWith, unshare, shareLink, linkDrive, pickFile, type Meta, type Perm } from '../cloud/drive'
 import { AGENTS, logAgent, readLog, type Proposal } from '../engine/agents'
 import { importText, toDot } from '../engine/importers'
 
@@ -125,4 +128,27 @@ export function AgentsPanel() {
     {props.map(x => <div key={x.p.id} className="issue"><small className="dim">{x.agent}</small><br /><b>{x.p.title}</b><br /><small>{x.p.detail}</small>
       {x.p.output && <textarea readOnly style={{ minHeight: 120 }} value={x.p.output} />}<div className="row" style={{ justifyContent: 'flex-start', marginTop: 4 }}>{x.p.apply && <button className="primary" onClick={() => apply(x)}>Apply</button>}{x.p.output && <button onClick={() => navigator.clipboard.writeText(x.p.output!).then(() => say('Copied'))}>Copy</button>}<button onClick={() => dismiss(x)}>Dismiss</button></div></div>)}
     <h3>Audit log</h3><div className="log">{log.length ? [...log].reverse().slice(0, 30).map((l, i) => <div key={i}>{new Date(l.at).toLocaleTimeString()} {l.agent}: {l.action} {l.what}</div>) : 'Nothing yet'}</div></>
+}
+
+const ago = (t: number) => (t ? new Date(t).toLocaleTimeString() : '')
+export function SharePanel() {
+  const acc = useAccount(), sync = useSync(), { doc, say } = useStore(), [mine, setMine] = useState<Meta[] | null>(null), [people, setPeople] = useState<Perm[]>([]), [email, setEmail] = useState(''), [role, setRole] = useState<'writer' | 'reader'>('writer'), [busy, setBusy] = useState(false)
+  const link = sync.link, guard = async (f: () => Promise<unknown>) => { setBusy(true); try { await f() } catch (e) { say((e as Error).message) } setBusy(false) }
+  useEffect(() => { if (link && sync.state !== 'needsLink') listPeople(link.fileId).then(setPeople).catch(() => setPeople([])) }, [link?.fileId, sync.state === 'synced']) // eslint-disable-line react-hooks/exhaustive-deps
+  if (acc.status !== 'in') return <><h3>Share and sync</h3><p className="dim">Sign in with Google to save this project to your Google Drive, keep it in sync across devices and edit it together with other people. Your files stay in your own Drive.</p><button className="primary" onClick={() => acc.signIn()}>Sign in with Google</button>{acc.error && <div className="issue error">{acc.error}</div>}</>
+  const label: Record<string, string> = { off: 'Not on Drive', idle: 'Ready', syncing: sync.msg || 'Syncing…', synced: `Synced ${ago(sync.at)}`, offline: sync.msg, needsLink: sync.msg, error: sync.msg, readonly: sync.msg }
+  return <><h3>Share and sync</h3>
+    {sync.state === 'needsLink' && <div className="issue"><b>Allow Google Drive once</b><br /><small>MeeBuilds keeps this for all its applications, so you will not be asked again.</small><br /><button className="primary" onClick={() => guard(async () => { if (!(await linkDrive())) say('Could not start the Google Drive permission. Try again.') })}>Allow Google Drive</button></div>}
+    {!link ? <><p className="dim">This project is only on this device.</p><button className="primary" disabled={busy} onClick={() => guard(saveToDrive)}>Save to Google Drive</button></>
+      : <><div className={'issue ' + (sync.state === 'error' ? 'error' : sync.state === 'synced' ? 'info' : '')}><b>{label[sync.state]}</b>{sync.state === 'synced' && <><br /><small>Saves by itself a moment after every change and checks for other people's changes every 15 seconds.</small></>}</div>
+        {sync.note && <div className="issue info">{sync.note}</div>}
+        <div className="row" style={{ justifyContent: 'flex-start' }}><button onClick={() => void syncNow()}>Sync now</button><button onClick={unlink}>Stop syncing</button></div>
+        {link.canEdit && <><h3>Invite people</h3><label>Email<input type="email" placeholder="name@example.com" value={email} onChange={e => setEmail(e.target.value)} /></label>
+          <div className="row" style={{ justifyContent: 'flex-start' }}><select value={role} onChange={e => setRole(e.target.value as never)}><option value="writer">Can edit</option><option value="reader">Can view</option></select><button className="primary" disabled={busy || !email} onClick={() => guard(async () => { await shareWith(link.fileId, email.trim(), role); setEmail(''); setPeople(await listPeople(link.fileId)); say('Invitation sent by Google Drive') })}>Invite</button></div></>}
+        <button onClick={() => navigator.clipboard.writeText(shareLink(link.fileId)).then(() => say('Link copied. People you invited open it and sign in.'))}>Copy link</button>
+        {people.length > 0 && <><h3>People with access</h3>{people.map(p => <div key={p.id} className="issue info"><b>{p.displayName || p.emailAddress || p.type}</b> <small>{p.role === 'writer' ? 'can edit' : p.role === 'owner' ? 'owner' : 'can ' + (p.role === 'reader' ? 'view' : p.role)}</small>{p.role !== 'owner' && link.canEdit && <button className="ghost" onClick={() => guard(async () => { await unshare(link.fileId, p.id); setPeople(await listPeople(link.fileId)) })}>Remove</button>}</div>)}</>}</>}
+    <h3>Open from Google Drive</h3>
+    <div className="row" style={{ justifyContent: 'flex-start' }}><button disabled={busy} onClick={() => guard(async () => setMine(await listMine()))}>My MeeDraw files</button><button disabled={busy} onClick={() => guard(async () => { const id = await pickFile(); if (id) await openFromDrive(id) })}>Choose a shared file</button></div>
+    {mine && (mine.length ? mine.map(m => <div key={m.id} className="issue info" onClick={() => void openFromDrive(m.id)}><b>{m.name}</b><br /><small>{m.modifiedTime ? new Date(m.modifiedTime).toLocaleString() : ''}</small></div>) : <p className="dim">No MeeDraw files in your Drive yet.</p>)}
+    <p className="dim" style={{ fontSize: 12 }}>"{doc.name}" is saved as a .meedraw file in your Drive. MeeDraw can only see files it created or that you pick. Two people editing the same object at once: yours is kept.</p></>
 }

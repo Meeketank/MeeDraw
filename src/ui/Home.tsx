@@ -5,6 +5,7 @@ import { listDocs, deleteDoc, validateDoc, saveDoc } from '../engine/storage'
 import { TEMPLATES, buildTemplate } from '../engine/templates'
 import { emptyDoc, type Doc } from '../engine/types'
 import { Settings } from './Panels'
+import { AccountChip } from './Account'
 import { getPrefs, setPrefs } from '../theme'
 
 export function Home() {
@@ -17,7 +18,7 @@ export function Home() {
   return <div className="home">
     <nav className="topnav"><Logo /><span className="grow" />
       <button className="ghost" onClick={() => { const n = theme === 'dark' ? 'light' : 'dark'; setTheme(n); setPrefs({ theme: n }) }} aria-label="Toggle theme">{theme === 'dark' ? '☀' : '☾'}</button>
-      <button className="ghost" onClick={() => setCfg(true)}>Settings</button></nav>
+      <button className="ghost" onClick={() => setCfg(true)}>Settings</button><AccountChip /></nav>
     <header className="hero"><Mark size={64} /><h1>Your ideas deserve more than<br />a flat canvas.</h1>
       <p>Think, design, simulate and explore in one visual workspace. Sketch with a pencil and turn it into clean lines, build diagrams, then step into 3D. Free, local first, no account.</p>
       <div className="row"><button className="primary cta" onClick={() => useStore.getState().newDoc()}>Start Creating</button>

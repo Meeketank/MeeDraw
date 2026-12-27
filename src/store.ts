@@ -21,6 +21,7 @@ interface S {
   connect: (a: string, b: string) => void; remove: () => void; duplicate: () => void; copy: () => void; paste: () => void
   autoLayout: (k: LayoutKind) => void; makeBeautiful: () => void; convertSketches: (ids?: string[]) => void; solidifySketches: (ids?: string[]) => void
   load: (nodes: DNode[], edges: DEdge[], opts?: { replace?: boolean }) => void
+  adopt: (d: Doc) => void
   say: (t: string) => void; setPanel: (p: string | null) => void; checkpoint: (name: string, auto?: boolean) => Promise<void>; restore: (d: Doc) => void
   setPen: (p: Partial<{ color: string; size: number }>) => void; flags: (p: { grid?: boolean; snapOn?: boolean; palette?: boolean }) => void
 }
@@ -69,6 +70,7 @@ export const useStore = create<S>((set, get) => {
     solidifySketches: given => { const s = get(), X = ids(s, given ?? (s.sel.length ? s.sel : s.doc.strokes.filter(t => !t.hidden && !t.solid).map(t => t.id)))
       edit(d => { d.strokes = d.strokes.map(t => X.has(t.id) && !t.solid ? solidify(t) : t) }); get().say('Lines are now solid and straight') },
     load: (nodes, edges, o) => { edit(d => { if (o?.replace) { d.nodes = []; d.edges = [] } d.nodes.push(...nodes); d.edges.push(...edges) }); set({ sel: nodes.map(n => n.id) }); setTimeout(() => window.dispatchEvent(new Event('md-fit')), 60) },
+    adopt: d => { set({ doc: { ...get().doc, name: d.name, nodes: d.nodes, edges: d.edges, strokes: d.strokes, updated: Date.now() }, sel: get().sel.filter(id => d.nodes.some(n => n.id === id) || d.strokes.some(s => s.id === id)) }); persist() },
     say: t => { set({ toast: t }); clearTimeout(toastT); toastT = setTimeout(() => set({ toast: null }), 3200) },
     setPanel: panel => set({ panel: get().panel === panel ? null : panel }),
     checkpoint: async (name, auto = false) => { await saveVersion({ vid: uid(), docId: get().doc.id, name, at: Date.now(), doc: structuredClone(get().doc), auto }); if (!auto) get().say('Checkpoint saved') },
