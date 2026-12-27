@@ -50,7 +50,7 @@ export function Studio({ focus }: { focus: string | null }) {
     const grid = new THREE.GridHelper(gridSize, gridSize / 2, dark ? 0x4f46e5 : 0x8b8fe0, dark ? 0x2a2b45 : 0xc9cbe4); grid.position.y = floorY; scene.add(grid)
     // tier plates (architecture): translucent floors with a name, so height has a meaning
     const plates: THREE.Group[] = []
-    S.tiers.forEach(t => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(S.half.x * 2, 0.06, S.half.z * 2), new THREE.MeshStandardMaterial({ color: dark ? 0x3a3d7a : 0xa5b4fc, transparent: true, opacity: 0.22 })); g.add(m)
+    S.tiers.forEach(t => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(S.half.x * 2, 0.06, S.half.z * 2), new THREE.MeshStandardMaterial({ color: dark ? 0x3a3d7a : 0xa5b4fc, transparent: true, opacity: 0.16, depthWrite: false })); m.renderOrder = 0; g.add(m)
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: dark ? 0x8b8fe8 : 0x4f46e5 })); g.add(e)
       const lb = sprite(t.name, 3.2, dark ? 'rgba(79,70,229,.85)' : 'rgba(79,70,229,.9)'); lb.position.set(-S.half.x + 1.9, 0.1, S.half.z - 0.3); g.add(lb); g.userData.base = t.y; g.position.y = t.y - 0.5; scene.add(g); plates.push(g) })
     const meshes: THREE.Mesh[] = [], byId = new Map<string, THREE.Mesh>(), mats = new Map<string, THREE.MeshStandardMaterial>()
@@ -58,22 +58,43 @@ export function Studio({ focus }: { focus: string | null }) {
       const pl = S.placed.find(p => p.id === n.id)!, m = new THREE.MeshStandardMaterial({ color: COL[n.kind] ?? 0x5b6cf0, roughness: 0.4, metalness: 0.1, transparent: true }); mats.set(n.id, m)
       const mesh = new THREE.Mesh(geoFor(n), m); mesh.userData = { id: n.id, base: pl.y, tier: pl.tier, text: n.text, kind: n.kind }; mesh.position.set(pl.x, pl.y, pl.z); scene.add(mesh); meshes.push(mesh); byId.set(n.id, mesh)
       mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 })))
-      const l = sprite(n.text, 2.6, 'rgba(14,15,30,.85)'); l.position.set(0, 1.25, 0); mesh.add(l)
+      const l = sprite(n.text || KIND_WORD[n.kind], 2.6, 'rgba(14,15,30,.85)'); l.userData.main = true; l.position.set(0, 1.25, 0); mesh.add(l)
       if (!arch && !['start', 'end', 'note', 'text'].includes(n.kind)) { const b = sprite(String(pl.step), 0.7, '#4f46e5', '#fff', true); b.position.set(-0.9, 0.7, 0.6); mesh.add(b) }
     })
-    const links: { a: THREE.Mesh; b: THREE.Mesh; id: string; line: THREE.Line; cone: THREE.Mesh; lab?: THREE.Sprite; from: string; to: string }[] = []
-    const eCol = dark ? 0xa5b4fc : 0x4f46e5
-    doc.edges.forEach(e => { const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b) return
-      const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: eCol, transparent: true })), cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.4, 12), new THREE.MeshBasicMaterial({ color: eCol, transparent: true }))
-      const lab = e.label ? sprite(e.label, 1.2, 'rgba(14,15,30,.75)') : undefined; if (lab) scene.add(lab); scene.add(line, cone); links.push({ a, b, id: e.id, line, cone, lab, from: e.from, to: e.to }) })
-    let lay = 1; const lift = () => { meshes.forEach(m => { m.position.y = m.userData.base * lay }); plates.forEach(g => { g.position.y = g.userData.base * lay - 0.5 })
-      links.forEach(({ a, b, line, cone, lab }) => { const d = b.position.clone().sub(a.position), len = d.length(); if (len < 0.01) return; const dir = d.clone().normalize(), p0 = a.position.clone().add(dir.clone().multiplyScalar(0.85)), p1 = b.position.clone().sub(dir.clone().multiplyScalar(0.95))
-        line.geometry.setFromPoints([p0, p1]); cone.position.copy(p1.clone().add(dir.clone().multiplyScalar(0.12))); cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); lab?.position.copy(p0.clone().add(p1).multiplyScalar(0.5)).add(new THREE.Vector3(0, 0.3, 0)) }) }
+    let lay = 1
+    type Link = { a: THREE.Mesh; b: THREE.Mesh; tube: THREE.Mesh; cone: THREE.Mesh; lab?: THREE.Sprite; from: string; to: string; nth: number; mid: THREE.Vector3 }
+    const links: Link[] = [], eCol = dark ? 0xa5b4fc : 0x4f46e5, pairCount = new Map<string, number>()
+    doc.edges.forEach(e => { const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b || a === b) return
+      const key = [e.from, e.to].sort().join('|'), nth = pairCount.get(key) ?? 0; pairCount.set(key, nth + 1)
+      const mat = new THREE.MeshStandardMaterial({ color: eCol, emissive: eCol, emissiveIntensity: 0.35, transparent: true }), tube = new THREE.Mesh(new THREE.BufferGeometry(), mat), cone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 14), mat.clone())
+      tube.renderOrder = 5; cone.renderOrder = 5
+      const lab = e.label ? sprite(e.label, 1.1, 'rgba(79,70,229,.92)') : undefined; if (lab) scene.add(lab); scene.add(tube, cone); links.push({ a, b, tube, cone, lab, from: e.from, to: e.to, nth, mid: new THREE.Vector3() }) })
+    const rc = new THREE.Raycaster(), surface = (m: THREE.Mesh, toward: THREE.Vector3) => { const dir = toward.clone().sub(m.position).normalize(); rc.set(toward.clone(), dir.clone().negate()); const h = rc.intersectObject(m, false)[0]; return h ? h.point : m.position.clone().add(dir.multiplyScalar(0.8)) }
+    let lastLay = -1
+    const lift = () => { if (lay === lastLay) return; lastLay = lay; meshes.forEach(m => { m.position.y = m.userData.base * lay }); plates.forEach(g => { g.position.y = g.userData.base * lay - 0.5 }); scene.updateMatrixWorld(true)
+      links.forEach(l => { const A = l.a.position, B = l.b.position, d = B.clone().sub(A); if (d.length() < 0.01) return
+        // arc sideways (and up for same-tier links) so links never run through nodes or lie on top of each other
+        const side = new THREE.Vector3(-d.z, 0, d.x).normalize(), bow = (l.nth % 2 ? -1 : 1) * (0.5 + Math.floor((l.nth + 1) / 2) * 0.6) * (l.nth ? 1 : 0)
+        const lift3 = new THREE.Vector3(0, Math.abs(d.y) < 0.2 ? 0.7 : 0, 0), c = A.clone().add(B).multiplyScalar(0.5).add(side.multiplyScalar(bow)).add(lift3)
+        const s0 = surface(l.a, c), s1 = surface(l.b, c), curve = new THREE.QuadraticBezierCurve3(s0, c, s1.clone())
+        const end = curve.getPoint(1), tan = curve.getTangent(1).normalize(); const body = new THREE.QuadraticBezierCurve3(s0, c, end.clone().sub(tan.clone().multiplyScalar(0.5)))
+        l.tube.geometry.dispose(); l.tube.geometry = new THREE.TubeGeometry(body, 24, 0.055, 8, false)
+        l.cone.position.copy(end.clone().sub(tan.clone().multiplyScalar(0.27))); l.cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan)
+        l.mid.copy(curve.getPoint(0.5)); l.lab?.position.copy(l.mid).add(new THREE.Vector3(0, 0.35, 0)) }) }
+    // keep labels readable: hide a label when it would sit on top of a more important one
+    const decl = () => { if (meshes.length > 250) return; const rects: [number, number, number, number][] = [], f = focusRef.current, w = r.domElement.clientWidth, h = r.domElement.clientHeight, v = new THREE.Vector3()
+      const items: { sp: THREE.Sprite; pr: number; wpx: number }[] = []
+      meshes.forEach(m => { const sp = m.children.find(c => (c as THREE.Sprite).isSprite && c.userData.main) as THREE.Sprite | undefined; if (sp) items.push({ sp, pr: m.userData.id === f ? 0 : 1, wpx: 0 }) })
+      links.forEach(l => { if (l.lab) items.push({ sp: l.lab, pr: l.from === f || l.to === f ? 0.5 : 2, wpx: 0 }) }); items.sort((x, y) => x.pr - y.pr)
+      for (const it of items) { if (it.sp.userData.hidden) { it.sp.visible = false; continue } it.sp.getWorldPosition(v); const d = v.distanceTo(cam.position); v.project(cam)
+        if (v.z > 1) { it.sp.visible = false; continue } const sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h, k = cam instanceof THREE.PerspectiveCamera ? h / (2 * Math.tan((cam.fov * Math.PI) / 360) * d) : (h / (cam as THREE.OrthographicCamera).top) / 2 * (cam as THREE.OrthographicCamera).zoom
+        const rw = it.sp.scale.x * k * 0.5, rh = it.sp.scale.y * k * 0.5, box: [number, number, number, number] = [sx - rw, sy - rh, sx + rw, sy + rh]
+        const clash = rects.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]); it.sp.visible = !clash; if (!clash) rects.push(box) } }
     // focus: highlight the picked object and everything directly connected; fade the rest
     let lastFocus: string | null | undefined = undefined
     const applyFocus = () => { const f = focusRef.current; if (f === lastFocus) return; lastFocus = f; const near = new Set<string>(f ? [f] : []); if (f) links.forEach(l => { if (l.from === f) near.add(l.to); if (l.to === f) near.add(l.from) })
       mats.forEach((m, id) => { m.opacity = !f || near.has(id) ? 1 : 0.15; m.emissive.setHex(id === f ? 0x444488 : 0) })
-      links.forEach(l => { const on = !f || l.from === f || l.to === f; (l.line.material as THREE.LineBasicMaterial).opacity = on ? 1 : 0.1; (l.cone.material as THREE.MeshBasicMaterial).opacity = on ? 1 : 0.1; if (l.lab) l.lab.visible = on }) }
+      links.forEach(l => { const on = !f || l.from === f || l.to === f; (l.tube.material as THREE.MeshStandardMaterial).opacity = on ? 1 : 0.08; (l.cone.material as THREE.MeshStandardMaterial).opacity = on ? 1 : 0.08; if (l.lab) l.lab.userData.hidden = !on }) }
     const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let down = [0, 0]
     const hit = (e: PointerEvent) => { const b = r.domElement.getBoundingClientRect(); mouse.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(mouse, cam); return ray.intersectObjects(meshes, false)[0]?.object as THREE.Mesh | undefined }
     const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY] }
@@ -85,7 +106,7 @@ export function Studio({ focus }: { focus: string | null }) {
     const setView = (v: string) => { const q = VIEWS[v]; if (!q) return; cam.position.set(...q); ctl.target.set(0, midY, 0); if (cam === orthoCam) orthoCam.zoom = 1; ctl.update() }
     setView('iso')
     let raf = 0, frames = 0, t0 = performance.now(), dirty = true; ctl.addEventListener('change', () => (dirty = true))
-    const tick = () => { raf = requestAnimationFrame(tick); lift(); applyFocus(); ctl.update(); r.render(scene, cam); frames++; const t = performance.now(); if (t - t0 > 1000) { setFps(Math.round((frames * 1000) / (t - t0))); frames = 0; t0 = t } void dirty }; tick()
+    const tick = () => { raf = requestAnimationFrame(tick); lift(); applyFocus(); decl(); ctl.update(); r.render(scene, cam); frames++; const t = performance.now(); if (t - t0 > 1000) { setFps(Math.round((frames * 1000) / (t - t0))); frames = 0; t0 = t } void dirty }; tick()
     const rs = () => { r.setSize(W(), H()); persp.aspect = W() / H(); persp.updateProjectionMatrix(); const a = W() / H(), v = D * 0.7; orthoCam.left = -v * a; orthoCam.right = v * a; orthoCam.top = v; orthoCam.bottom = -v; orthoCam.updateProjectionMatrix() }; const ro = new ResizeObserver(rs); ro.observe(el); rs()
     api.current = {
       shot: () => { r.render(scene, cam); const a = document.createElement('a'); a.href = r.domElement.toDataURL('image/png'); a.download = doc.name + '-3d.png'; a.click() },
