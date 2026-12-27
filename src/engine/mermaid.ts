@@ -17,6 +17,7 @@ export function parseMermaid(src: string): Parsed {
     const [, id, rest] = m; let n = nodes.get(id)
     if (!n) { n = mkNode('process', 0, 0, id); n.id = id; nodes.set(id, n) }
     if (rest) { let hit = false; for (const [re, kind, ,] of SH) { const mm = rest.match(re); if (mm) { n.kind = kind; n.text = mm[1].replace(/^"|"$/g, ''); n.shape = mkNode(kind, 0, 0).shape; hit = true; break } } if (!hit) warnings.push(`Unsupported node syntax: ${s}`) }
+    if (n.kind === 'process' && rest) { if (/\b(queue|topic|kafka|broker|stream)\b/i.test(n.text)) { n.kind = 'queue'; n.shape = mkNode('queue', 0, 0).shape } }
     return id
   }
   for (const line of lines) {

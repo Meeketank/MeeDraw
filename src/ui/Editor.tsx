@@ -44,8 +44,10 @@ export function Editor() {
       <button className={mode === '2d' ? 'on' : ''} onClick={() => S.setMode('2d')}>2D</button><button className={mode === '3d' ? 'on' : ''} onClick={() => S.setMode('3d')} disabled={!gl} title={gl ? '' : 'WebGL is not available, staying in 2D'}>3D</button><span className="sep" />
       <button onClick={S.makeBeautiful} disabled={!doc.nodes.length}>Make beautiful</button>
       <select aria-label="Auto layout" value="" onChange={e => { if (e.target.value) S.autoLayout(e.target.value as LayoutKind) }}><option value="">Layout…</option>{LAYOUTS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
-      <button onClick={() => setPalette(true)}>Commands</button><span style={{ flex: 1 }} />
-      {PANELS.map(([k, n]) => <button key={k} className={panel === k ? 'on' : ''} onClick={() => S.setPanel(k)}>{n}</button>)}</div>
+      <button className="desk" onClick={() => setPalette(true)}>Commands</button><span style={{ flex: 1 }} />
+      {PANELS.map(([k, n]) => <button key={k} className={'desk' + (panel === k ? ' on' : '')} onClick={() => S.setPanel(k)}>{n}</button>)}
+      <select className="mob" aria-label="Panels" value={panel ?? ''} onChange={e => S.setPanel(e.target.value || null)}><option value="">Panels…</option>{PANELS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+      <button className="mob" onClick={() => setPalette(true)}>⋯</button></div>
     {mode === '2d' ? <div className="tools">
       {TOOLS.map(([t, n, k]) => <button key={t} className={tool === t ? 'on' : ''} title={`${n}${k ? ' (' + k + ')' : ''}`} onClick={() => S.setTool(t)}>{n}</button>)}<span className="sep" />
       {COLORS.map(c => <button key={c} className={'swatch' + (pen.color === c ? ' on' : '')} style={{ background: c }} aria-label={'Pen colour ' + c} onClick={() => S.setPen({ color: c })} />)}
@@ -56,7 +58,7 @@ export function Editor() {
       <button onClick={() => window.dispatchEvent(new Event('md-fit'))}>Fit</button></div> : <div className="tools"><span className="dim">3D studio: your 2D diagram, lifted into space. Switch back to 2D to edit.</span></div>}
     <div className="work"><div className="stage">
       {mode === '2d' ? <><Canvas2D highlight={hl} />{!doc.nodes.length && !doc.strokes.length && <Empty />}</> : <Suspense fallback={<div className="empty"><div>Loading 3D engine…</div></div>}>{doc.nodes.length ? <Studio focus={null} /> : <div className="empty"><div>Nothing to show in 3D yet. Add objects in 2D first.</div></div>}</Suspense>}</div>
-      {side && !focus && <aside className="side" aria-label="Side panel">{body}</aside>}</div>
+      {side && !focus && <aside className="side" aria-label="Side panel"><button className="mob ghost" style={{ alignSelf: 'flex-end' }} onClick={() => { S.setPanel(null); S.select([]) }}>Close</button>{body}</aside>}</div>
     <div className="status"><span>{doc.nodes.length} objects</span><span>{doc.edges.length} connections</span><span>{S.sel.length} selected</span><span style={{ flex: 1 }} /><button className="ghost" style={{ padding: 0 }} onClick={() => setFocus(f => !f)}>{focus ? 'Show panels' : 'Focus'}</button><button className="ghost" style={{ padding: 0 }} onClick={() => setHelp(true)}>Shortcuts (?)</button></div>
     {palette && <Palette cmds={cmds} close={() => setPalette(false)} />}
     {help && <div className="modal" onClick={() => setHelp(false)}><div className="box" onClick={e => e.stopPropagation()}><h3>Keyboard shortcuts</h3>
