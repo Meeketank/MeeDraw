@@ -62,3 +62,5 @@ input,select,textarea{background:var(--surface);border:1px solid var(--line);bor
  .modal{padding-top:6vh}
 }
 @supports (padding:max(0px)){.top{padding-top:max(6px,env(safe-area-inset-top))}.status{padding-bottom:max(4px,env(safe-area-inset-bottom))}}
+.present{position:fixed;inset:0;background:var(--bg);z-index:80;display:flex;flex-direction:column}.present svg{flex:1}
+.pbar{height:90px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--surface);border-top:1px solid var(--line)}.pnote{flex:1;min-width:0}.pnote b{display:block;font-size:18px}.pnote span{color:var(--fg2);display:block;overflow:hidden;text-overflow:ellipsis;max-height:3.2em}

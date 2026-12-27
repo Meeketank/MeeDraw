@@ -33,7 +33,7 @@ export function parseMermaid(src: string): Parsed {
 export function toMermaid(nodes: DNode[], edges: DEdge[], dir = 'TD'): string {
   const out = [`flowchart ${dir}`], idOf = new Map<string, string>()
   nodes.forEach((n, i) => idOf.set(n.id, /^[A-Za-z_][\w]*$/.test(n.id) ? n.id : 'n' + i))
-  for (const n of nodes) { const [, , o, c] = SH.find(s => s[1] === n.kind) ?? SH[SH.length - 1]; out.push(`  ${idOf.get(n.id)}${o}${(n.text || ' ').replace(/[\[\]{}()|"]/g, ' ')}${c}`) }
+  for (const n of nodes.filter(n => n.kind !== 'frame')) { const [, , o, c] = SH.find(s => s[1] === n.kind) ?? SH[SH.length - 1]; out.push(`  ${idOf.get(n.id)}${o}${(n.text || ' ').replace(/[\[\]{}()|"]/g, ' ')}${c}`) }
   for (const e of edges) { const a = idOf.get(e.from), b = idOf.get(e.to); if (!a || !b) continue; out.push(`  ${a} ${e.dashed ? '-.->' : e.arrow === false ? '---' : '-->'}${e.label ? `|${e.label.replace(/\|/g, '/')}|` : ''} ${b}`) }
   return out.join('\n')
 }

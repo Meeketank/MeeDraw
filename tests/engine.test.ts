@@ -72,3 +72,29 @@ describe('layout and lint', () => {
     const m = lint([a, b, c], e).map(i => i.msg).join('|'); expect(m).toMatch(/not connected/); expect(m).toMatch(/Duplicate/); expect(m).toMatch(/Loop/)
   })
 })
+import { parseDot, toDot, parseCsvEdges, parsePlantUml, importText } from '../src/engine/importers'
+describe('importers', () => {
+  it('DOT parse and export round trip', () => { const r = parseDot('digraph G { a [label="Start" shape=circle]; b [shape=diamond]; a -> b [label="go"]; b -> c; }'); expect(r.nodes).toHaveLength(3); expect(r.edges[0].label).toBe('go'); expect(r.nodes[1].kind).toBe('decision'); const t = parseDot(toDot(r.nodes, r.edges)); expect(t.edges).toHaveLength(2) })
+  it('DOT rejects garbage', () => expect(() => parseDot('hello')).toThrow(/DOT/))
+  it('CSV with headers and quoted commas', () => { const r = parseCsvEdges('from,to,label\n"A, Inc",B,owns\nB,C,'); expect(r.edges).toHaveLength(2); expect(r.nodes.map(n => n.text)).toContain('A, Inc'); expect(r.edges[0].label).toBe('owns') })
+  it('PlantUML', () => { const r = parsePlantUml('@startuml\nstart\n:Enter email;\n:Send code;\nstop\n@enduml'); expect(r.nodes).toHaveLength(4); expect(r.edges).toHaveLength(3); const s = parsePlantUml('@startuml\nA -> B : hi\n@enduml'); expect(s.edges[0].label).toBe('hi') })
+  it('sniffs mermaid in markdown', () => expect(importText('x.md', 'text\n```mermaid\nflowchart TD\nA-->B\n```').edges).toHaveLength(1))
+})
+describe('frames', () => {
+  it('are ignored by layout, lint, simulation, mermaid', () => {
+    const f = mkNode('frame', 0, 0, 'Lane A'), a = mkNode('start', 0, 0, 'Start'), b = mkNode('end', 0, 0, 'End'), e = [{ id: '1', from: a.id, to: b.id }]
+    expect(Object.keys(layout([f, a, b], e, 'TB'))).toHaveLength(2); expect(beautify([f, a, b], e).nodes).toHaveLength(2)
+    expect(lint([f, a, b], e).some(i => i.msg.includes('Lane'))).toBe(false); expect(simulate([f, a, b], e).status).toBe('done'); expect(toMermaid([f, a, b], e)).not.toMatch(/Lane/)
+  })
+})
+import { AGENTS } from '../src/engine/agents'
+import { emptyDoc } from '../src/engine/types'
+describe('agents', () => {
+  it('propose without changing, and apply label + start fixes', () => {
+    const d = emptyDoc(); const p = parseMermaid('flowchart TD\nA[Enter] --> B{Ok?}\nB --> C[Yes path]\nB --> D[No path]'); d.nodes = p.nodes; d.edges = p.edges
+    const before = JSON.stringify(d), props = AGENTS.find(a => a.id === 'critic')!.run(d); expect(JSON.stringify(d)).toBe(before)
+    const label = props.find(x => /Label the branches/.test(x.title))!, start = props.find(x => /Start/.test(x.title))!; label.apply!(d); start.apply!(d)
+    expect(d.edges.filter(e => e.from === 'B').map(e => e.label)).toEqual(['Yes', 'No']); expect(d.nodes.some(n => n.kind === 'start')).toBe(true)
+  })
+  it('layout advisor and docs agent', () => { const d = emptyDoc(); const p = parseMermaid('flowchart TD\nA-->B\nB-->C'); d.nodes = p.nodes; d.edges = p.edges; expect(AGENTS[1].run(d)[0].apply).toBeTypeOf('function'); expect(AGENTS[2].run(d)[0].output).toMatch(/^# /) })
+})

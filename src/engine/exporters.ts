@@ -24,12 +24,13 @@ export function toSvg(doc: Doc, o: { dark?: boolean; transparent?: boolean; pad?
   for (const e of doc.edges) { const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b || (o.only?.length && !(nodes.includes(a) && nodes.includes(b)))) continue; const p = edgePath(a, b, e.route)
     out.push(`<path d="${p.d}" fill="none" stroke="${c.edge}" stroke-width="1.8"${e.dashed ? ' stroke-dasharray="6 5"' : ''}${e.arrow === false ? '' : ' marker-end="url(#a)"'}/>`)
     if (e.label) out.push(`<text x="${p.mid[0]}" y="${p.mid[1] - 4}" text-anchor="middle" font-size="12" fill="${c.fg}">${sanitizeSvgText(e.label)}</text>`) }
-  for (const n of nodes) out.push(nodeSvg(n, c))
+  for (const n of [...nodes].sort((a, b) => +(b.kind === 'frame') - +(a.kind === 'frame'))) out.push(nodeSvg(n, c))
   return out.join('\n') + '</svg>'
 }
 function nodeSvg(n: DNode, c: { node: string; st: string; fg: string }): string {
   const { x, y, w, h } = n, cx = x + w / 2, cy = y + h / 2, a = `fill="${n.shape === 'text' ? 'none' : n.fill ?? c.node}" stroke="${n.shape === 'text' ? 'none' : n.stroke ?? c.st}" stroke-width="1.6"`
   let s = ''
+  if (n.shape === 'frame') return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="none" stroke="${n.stroke ?? c.st}" stroke-dasharray="7 5"/><text x="${x + 12}" y="${y + 18}" font-size="13" font-weight="700" fill="${c.fg}">${sanitizeSvgText(n.text)}</text>`
   if (n.shape === 'ellipse') s = `<ellipse cx="${cx}" cy="${cy}" rx="${w / 2}" ry="${h / 2}" ${a}/>`
   else if (n.shape === 'diamond') s = `<polygon points="${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}" ${a}/>`
   else if (n.shape === 'hex') s = `<polygon points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${cy} ${x + w - 18},${y + h} ${x + 18},${y + h} ${x},${cy}" ${a}/>`

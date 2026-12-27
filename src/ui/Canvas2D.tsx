@@ -4,7 +4,7 @@ import { mkNode, uid, type DNode, type Kind, type PenTool } from '../engine/type
 import { edgePath, strokePath, nodeInRect, distToStroke } from '../engine/geom'
 
 export const PEN_TOOLS: PenTool[] = ['pen', 'pencil', 'marker', 'highlighter']
-const SHAPE_TOOLS: Kind[] = ['process', 'start', 'decision', 'io', 'database', 'service', 'actor', 'cloud', 'note', 'text']
+const SHAPE_TOOLS: Kind[] = ['frame', 'process', 'start', 'decision', 'io', 'database', 'service', 'actor', 'cloud', 'note', 'text']
 const pw = (t: PenTool, s: number) => (t === 'pencil' ? Math.max(1, s * 0.6) : t === 'marker' ? s * 2.2 : t === 'highlighter' ? s * 5 : s)
 const po = (t: PenTool) => (t === 'highlighter' ? 0.35 : t === 'pencil' ? 0.8 : 1)
 
@@ -28,7 +28,9 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
 
   const toWorld = useCallback((e: { clientX: number; clientY: number }) => { const r = ref.current!.getBoundingClientRect(), c = camRef.current; return [(e.clientX - r.left - c.x) / c.k, (e.clientY - r.top - c.y) / c.k] }, [])
   const snapV = (v: number) => (st.getState().snapOn ? Math.round(v / 10) * 10 : v)
-  const nodeAt = (p: number[]) => [...doc.nodes].reverse().find(n => p[0] >= n.x && p[0] <= n.x + n.w && p[1] >= n.y && p[1] <= n.y + n.h)
+  const inside = (n: DNode, p: number[]) => p[0] >= n.x && p[0] <= n.x + n.w && p[1] >= n.y && p[1] <= n.y + n.h
+  // frames (lanes) are hit only on their title band or border, so shapes and empty space inside stay usable
+  const nodeAt = (p: number[]) => [...doc.nodes].reverse().find(n => n.kind !== 'frame' && inside(n, p)) ?? [...doc.nodes].reverse().find(n => n.kind === 'frame' && inside(n, p) && (p[1] < n.y + 30 || p[1] > n.y + n.h - 8 || p[0] < n.x + 8 || p[0] > n.x + n.w - 8))
 
   useEffect(() => { const down = (e: KeyboardEvent) => { if (e.code === 'Space' && !(e.target as HTMLElement).closest('input,textarea,[contenteditable]')) space.current = true }, up = (e: KeyboardEvent) => { if (e.code === 'Space') space.current = false }
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) } }, [])
@@ -62,7 +64,8 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
       S.select(next)
       const locked = n?.locked; if (locked) return
       const orig: Record<string, [number, number]> = {}, strokes: Record<string, number[][]> = {}
-      doc.nodes.filter(x => next.includes(x.id) && !x.locked).forEach(x => (orig[x.id] = [x.x, x.y])); doc.strokes.filter(x => next.includes(x.id)).forEach(x => (strokes[x.id] = x.pts))
+      const carried = new Set(next); doc.nodes.filter(f => f.kind === 'frame' && next.includes(f.id)).forEach(f => doc.nodes.forEach(c => { if (c.kind !== 'frame' && c.x >= f.x && c.y >= f.y && c.x + c.w <= f.x + f.w && c.y + c.h <= f.y + f.h) carried.add(c.id) }))
+      doc.nodes.filter(x => carried.has(x.id) && !x.locked).forEach(x => (orig[x.id] = [x.x, x.y])); doc.strokes.filter(x => next.includes(x.id)).forEach(x => (strokes[x.id] = x.pts))
       drag.current = { t: 'move', sx: p[0], sy: p[1], orig, strokes, moved: false }; return
     }
     const edge = doc.edges.find(ed => { const a = doc.nodes.find(x => x.id === ed.from), b = doc.nodes.find(x => x.id === ed.to); if (!a || !b) return false; const m = edgePath(a, b, ed.route).mid; return Math.hypot(m[0] - p[0], m[1] - p[1]) < 14 / camRef.current.k })
@@ -97,6 +100,10 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
       const ids = [...doc.nodes.filter(n => nodeInRect(n, r)).map(n => n.id), ...doc.strokes.filter(s => !s.hidden && s.pts.some(q => q[0] >= r.x0 && q[0] <= r.x1 && q[1] >= r.y0 && q[1] <= r.y1)).map(s => s.id)]; S.select(e.shiftKey ? [...new Set([...S.sel, ...ids])] : ids) }
     else if (g.t === 'link') { const n = nodeAt(p); setLinkTo(null); if (n) S.connect(g.from, n.id) }
   }
+  // viewport culling + level of detail keep 1000s of objects smooth: draw only what is on screen, drop labels when zoomed far out
+  const vw = ref.current?.clientWidth ?? 1400, vh = ref.current?.clientHeight ?? 900, m = 120 / cam.k, vx0 = -cam.x / cam.k - m, vy0 = -cam.y / cam.k - m, vx1 = (vw - cam.x) / cam.k + m, vy1 = (vh - cam.y) / cam.k + m
+  const onScreen = (n: DNode) => n.x < vx1 && n.x + n.w > vx0 && n.y < vy1 && n.y + n.h > vy0, many = doc.nodes.length > 400, lod = many && cam.k < 0.3
+  const shownNodes = many ? doc.nodes.filter(n => n.kind === 'frame' || onScreen(n)) : doc.nodes, nodeById = new Map(doc.nodes.map(n => [n.id, n]))
   const editedNode = editing ? doc.nodes.find(n => n.id === editing) : null
   const selNode = sel.length === 1 ? doc.nodes.find(n => n.id === sel[0]) : null
   const cursor = tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
@@ -110,10 +117,10 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
       {useStore.getState().grid && <rect width="100%" height="100%" fill="url(#gridp)" />}
       <g transform={`translate(${cam.x},${cam.y}) scale(${cam.k})`}>
         {doc.strokes.filter(s => !s.hidden).map(s => <path key={s.id} d={strokePath(s.pts, s.solid)} fill="none" stroke={s.color} strokeWidth={pw(s.tool, s.size)} strokeOpacity={po(s.tool)} strokeLinecap="round" strokeLinejoin="round" className={sel.includes(s.id) ? 'selstroke' : ''} />)}
-        {doc.edges.map(ed => { const a = doc.nodes.find(n => n.id === ed.from), b = doc.nodes.find(n => n.id === ed.to); if (!a || !b) return null; const p = edgePath(a, b, ed.route), on = sel.includes(ed.id)
-          return <g key={ed.id}><path d={p.d} fill="none" stroke={highlight[ed.id] ?? (on ? 'var(--accent)' : 'var(--edge)')} strokeWidth={on || highlight[ed.id] ? 3 : 1.8} strokeDasharray={ed.dashed ? '6 5' : undefined} markerEnd={ed.arrow === false ? undefined : 'url(#ah)'} />
-            {ed.label && <g><rect x={p.mid[0] - ed.label.length * 3.6 - 5} y={p.mid[1] - 10} width={ed.label.length * 7.2 + 10} height={20} rx={5} fill="var(--bg)" /><text x={p.mid[0]} y={p.mid[1] + 4} textAnchor="middle" fontSize="12" fill="var(--fg2)">{ed.label}</text></g>}</g> })}
-        {doc.nodes.map(n => <NodeView key={n.id} n={n} sel={sel.includes(n.id)} hl={highlight[n.id]} />)}
+        {doc.edges.map(ed => { const a = nodeById.get(ed.from), b = nodeById.get(ed.to); if (!a || !b) return null; if (many && !onScreen(a) && !onScreen(b)) return null; const p = edgePath(a, b, ed.route), on = sel.includes(ed.id)
+          return <g key={ed.id}><path d={p.d} fill="none" stroke={highlight[ed.id] ?? (on ? 'var(--accent)' : 'var(--edge)')} strokeWidth={on || highlight[ed.id] ? 3 : 1.8} strokeDasharray={ed.dashed ? '6 5' : undefined} markerEnd={ed.arrow === false || lod ? undefined : 'url(#ah)'} />
+            {ed.label && !lod && <g><rect x={p.mid[0] - ed.label.length * 3.6 - 5} y={p.mid[1] - 10} width={ed.label.length * 7.2 + 10} height={20} rx={5} fill="var(--bg)" /><text x={p.mid[0]} y={p.mid[1] + 4} textAnchor="middle" fontSize="12" fill="var(--fg2)">{ed.label}</text></g>}</g> })}
+        {[...shownNodes].sort((a, b) => +(b.kind === 'frame') - +(a.kind === 'frame')).map(n => <NodeView key={n.id} n={n} sel={sel.includes(n.id)} hl={highlight[n.id]} lod={lod} />)}
         {live.current && (() => { const t = (PEN_TOOLS.includes(tool as PenTool) ? tool : 'pen') as PenTool; return <path d={strokePath(live.current!)} fill="none" stroke={pen.color} strokeWidth={pw(t, pen.size)} strokeOpacity={po(t)} strokeLinecap="round" strokeLinejoin="round" /> })()}
         {selNode && !selNode.locked && tool === 'select' && <>
           <rect x={selNode.x + selNode.w - 6} y={selNode.y + selNode.h - 6} width={12} height={12} rx={3} className="handle" style={{ cursor: 'nwse-resize' }} onPointerDown={e => { e.stopPropagation(); ref.current!.setPointerCapture(e.pointerId); st.getState().mark(); const p = toWorld(e); drag.current = { t: 'resize', id: selNode.id, sx: p[0], sy: p[1], w: selNode.w, h: selNode.h } }} />
@@ -127,7 +134,7 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
     </svg>
   )
 }
-export function NodeView({ n, sel, hl }: { n: DNode; sel: boolean; hl?: string }) {
+export function NodeView({ n, sel, hl, lod }: { n: DNode; sel: boolean; hl?: string; lod?: boolean }) {
   const stroke = hl ?? (sel ? 'var(--accent)' : n.stroke ?? 'var(--node-stroke)'), fill = n.fill ?? (n.kind === 'note' ? 'var(--note)' : 'var(--node)'), sw = sel || hl ? 2.8 : 1.6
   const { x, y, w, h } = n, cx = x + w / 2, cy = y + h / 2
   let shape
@@ -137,13 +144,14 @@ export function NodeView({ n, sel, hl }: { n: DNode; sel: boolean; hl?: string }
     case 'round': shape = <rect x={x} y={y} width={w} height={h} rx={Math.min(h / 2, 30)} />; break
     case 'hex': shape = <polygon points={`${x + 18},${y} ${x + w - 18},${y} ${x + w},${cy} ${x + w - 18},${y + h} ${x + 18},${y + h} ${x},${cy}`} />; break
     case 'cylinder': shape = <g><path d={`M${x},${y + 12} v${h - 24} a${w / 2},12 0 0 0 ${w},0 v${-(h - 24)}`} /><ellipse cx={cx} cy={y + 12} rx={w / 2} ry={12} /></g>; break
+    case 'frame': return <g className="node"><rect x={x} y={y} width={w} height={h} rx={10} fill="var(--accent)" fillOpacity={0.05} stroke={stroke} strokeWidth={sw} strokeDasharray="7 5" /><rect x={x} y={y} width={w} height={26} rx={10} fill="var(--accent)" fillOpacity={0.14} stroke="none" /><text x={x + 12} y={y + 17} fontSize="13" fontWeight={700} fill="var(--fg)" stroke="none">{n.text}</text></g>
     case 'text': shape = <rect x={x} y={y} width={w} height={h} fill="none" stroke="none" />; break
     default: shape = <rect x={x} y={y} width={w} height={h} rx={n.shape === 'note' ? 2 : 8} />
   }
   const lines = n.text.split('\n')
   return <g className="node" fill={fill} stroke={stroke} strokeWidth={sw} opacity={n.locked ? 0.9 : 1}>
     {shape}
-    <text x={cx} y={cy - ((lines.length - 1) * 8)} textAnchor="middle" dominantBaseline="middle" fill="var(--fg)" stroke="none" fontSize="14" fontWeight={500}>{lines.map((l, i) => <tspan key={i} x={cx} dy={i ? 17 : 0}>{l}</tspan>)}</text>
+    {!lod && <text x={cx} y={cy - ((lines.length - 1) * 8)} textAnchor="middle" dominantBaseline="middle" fill="var(--fg)" stroke="none" fontSize="14" fontWeight={500}>{lines.map((l, i) => <tspan key={i} x={cx} dy={i ? 17 : 0}>{l}</tspan>)}</text>}
     {n.locked && <text x={x + w - 6} y={y + 12} fontSize="10" fill="var(--fg2)" stroke="none" textAnchor="end">locked</text>}
   </g>
 }

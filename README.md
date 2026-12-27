@@ -16,9 +16,12 @@ Think It. Draw It. Build It. Explore It. A free, local first 2D and 3D diagrammi
 - **Export**: PNG (1x/2x/4x, transparent, dark), SVG, PDF (print dialog), project JSON, Mermaid, Markdown documentation, CSV. Import project JSON.
 - **Themes**: system/light/dark, custom accent and grid colour. Splash, home, templates (8).
 
+- **Lanes** (frames) that carry the shapes inside them when moved, **Present** mode (camera glides step by step, speaker notes per object), **Agents** (critic, layout advisor, documentation writer; they only propose, apply is undoable, audit log kept), import of Graphviz DOT, PlantUML (subset), CSV edge list and Markdown with Mermaid, DOT export.
+- Measured performance: see docs/PERFORMANCE.md.
+
 ## Not built yet (honest list)
 
-Multi user collaboration and CRDT sync, plugin system and marketplace, agent framework with multiple agents and audit log, PlantUML/DOT/D2 import, PDF/Excel import, class/sequence/ER visual editors (Mermaid text only), swimlanes, tables, nested groups, 2D from 3D sync (3D is a view of the 2D model), presentation mode, rulers and guides, benchmark numbers for 1,000 and 5,000 nodes (not measured), Playwright test suite in CI, Mee ecosystem adapters.
+Multi user collaboration and CRDT sync, plugin system and marketplace, AI based agents (the three agents are rule based), PDF/Excel import, class/sequence/ER visual editors (Mermaid text only), tables and nested groups, 2D from 3D sync (3D is a view of the 2D model), rulers and guides, 3D benchmarks beyond 150 nodes, Playwright tests in CI, Mee ecosystem adapters, GLB models are view only and not saved.
 
 ## Develop
 

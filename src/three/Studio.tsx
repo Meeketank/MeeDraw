@@ -8,7 +8,7 @@ import { buildScene } from '../engine/spatial'
 import type { DNode, Kind } from '../engine/types'
 
 const COL: Partial<Record<Kind, number>> = { start: 0x10b981, end: 0xef6a5b, decision: 0xf59e0b, database: 0x06b6d4, service: 0x6366f1, queue: 0x8b5cf6, io: 0x14b8a6, actor: 0xec4899, cloud: 0x38bdf8, note: 0xfde68a, process: 0x5b6cf0 }
-const KIND_WORD: Record<Kind, string> = { start: 'Start', end: 'End', decision: 'Decision', database: 'Database', service: 'Service', queue: 'Queue', io: 'Input / output', actor: 'Person or client', cloud: 'External system', note: 'Note', process: 'Step', text: 'Label' }
+const KIND_WORD: Record<Kind, string> = { start: 'Start', end: 'End', decision: 'Decision', database: 'Database', service: 'Service', queue: 'Queue', io: 'Input / output', actor: 'Person or client', cloud: 'External system', note: 'Note', process: 'Step', text: 'Label', frame: 'Lane' }
 function sprite(text: string, w: number, bg: string | null, fg = '#fff', big = false) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!
   if (bg) { g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, 504, 120, 28); g.fill() }
@@ -30,7 +30,7 @@ function geoFor(n: DNode) {
 type Api = { shot: () => void; glb: () => void; view: (v: string) => void; save: () => void; goto: (i: number) => void; ortho: (b: boolean) => void; importGlb: (f: File) => void; style: (s: string) => void; layers: (v: number) => void }
 export function Studio({ focus }: { focus: string | null }) {
   const host = useRef<HTMLDivElement>(null), api = useRef<Api | null>(null)
-  const doc = useStore(s => s.doc), selId = useStore(s => s.sel[0])
+  const rawDoc = useStore(s => s.doc), doc = useMemo(() => ({ ...rawDoc, nodes: rawDoc.nodes.filter(n => n.kind !== 'frame'), edges: rawDoc.edges }), [rawDoc]), selId = useStore(s => s.sel[0])
   const scene3 = useMemo(() => buildScene(doc.nodes, doc.edges), [doc.nodes, doc.edges])
   const [layers, setLayers] = useState(1), [style, setStyle] = useState<'solid' | 'wire' | 'glass'>('solid'), [fps, setFps] = useState(0), [picked, setPicked] = useState<string | null>(focus ?? null)
   const [ortho, setOrtho] = useState(false)

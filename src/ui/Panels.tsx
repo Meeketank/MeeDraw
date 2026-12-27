@@ -7,19 +7,22 @@ import { lint } from '../engine/lint'
 import { simulate, type SimResult } from '../engine/sim'
 import { textToDiagram } from '../engine/text2diagram'
 import { aiGenerate, loadAi, saveAi, type AiConfig } from '../engine/ai'
-import { listVersions, type Version } from '../engine/storage'
+import { validateDoc, listVersions, type Version } from '../engine/storage'
 import { toSvg, svgToPng, toMarkdown, toCsv, download, printPdf } from '../engine/exporters'
 import { getPrefs, setPrefs } from '../theme'
 import type { Vars } from '../engine/expr'
 import type { Kind } from '../engine/types'
+import { AGENTS, logAgent, readLog, type Proposal } from '../engine/agents'
+import { importText, toDot } from '../engine/importers'
 
-const KINDS: Kind[] = ['process', 'start', 'end', 'decision', 'io', 'service', 'database', 'queue', 'actor', 'cloud', 'note', 'text']
+const KINDS: Kind[] = ['frame', 'process', 'start', 'end', 'decision', 'io', 'service', 'database', 'queue', 'actor', 'cloud', 'note', 'text']
 export function Inspector() {
   const { doc, sel, patch } = useStore(), n = sel.length === 1 ? doc.nodes.find(x => x.id === sel[0]) : null, e = sel.length === 1 ? doc.edges.find(x => x.id === sel[0]) : null
   const st = sel.length === 1 ? doc.strokes.find(x => x.id === sel[0]) : null
   if (!sel.length) return <><h3>Properties</h3><p className="dim">Select an object to edit it. Double click to rename. Drag the cyan dot on a selected shape to connect it. Drag the corner to resize.</p></>
   if (n) { const set = (p: Partial<typeof n>) => patch(d => { Object.assign(d.nodes.find(x => x.id === n.id)!, p) }, true)
     return <><h3>Object</h3><label>Text<textarea style={{ minHeight: 60, fontFamily: 'inherit' }} value={n.text} onChange={ev => patch(d => { d.nodes.find(x => x.id === n.id)!.text = ev.target.value })} /></label>
+      <label>Speaker notes<textarea style={{ minHeight: 50, fontFamily: 'inherit' }} placeholder="Shown in presentation mode" value={n.notes ?? ''} onChange={ev => patch(d => { d.nodes.find(x => x.id === n.id)!.notes = ev.target.value })} /></label>
       <label>Type<select value={n.kind} onChange={ev => set({ kind: ev.target.value as Kind })}>{KINDS.map(k => <option key={k}>{k}</option>)}</select></label>
       <div className="grid2"><label>Width<input type="number" value={Math.round(n.w)} onChange={ev => set({ w: Math.max(30, +ev.target.value) })} /></label><label>Height<input type="number" value={Math.round(n.h)} onChange={ev => set({ h: Math.max(24, +ev.target.value) })} /></label>
         <label>X<input type="number" value={Math.round(n.x)} onChange={ev => set({ x: +ev.target.value })} /></label><label>Y<input type="number" value={Math.round(n.y)} onChange={ev => set({ y: +ev.target.value })} /></label>
@@ -35,11 +38,12 @@ export function CodePanel() {
   const { doc, load, say, patch } = useStore(), gen = useMemo(() => toMermaid(doc.nodes, doc.edges), [doc.nodes, doc.edges])
   const [src, setSrc] = useState(doc.mermaidSource ?? gen), [err, setErr] = useState<string | null>(null), [svg, setSvg] = useState(''), dirty = useRef(false)
   useEffect(() => { if (!dirty.current) setSrc(gen) }, [gen])
-  useEffect(() => { let dead = false; const t = setTimeout(async () => { try { const m = (await import('mermaid')).default; m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default' }); await m.parse(src); const r = await m.render('mm' + Math.random().toString(36).slice(2), src); if (!dead) { setSvg(r.svg); setErr(null) } } catch (e) { if (!dead) { setErr(String((e as Error).message).split('\n').slice(0, 3).join(' ')); setSvg('') } } }, 400); return () => { dead = true; clearTimeout(t) } }, [src])
+  const big = src.length > 20000
+  useEffect(() => { if (big) { setSvg(''); setErr(null); return } let dead = false; const t = setTimeout(async () => { try { const m = (await import('mermaid')).default; m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default' }); await m.parse(src); const r = await m.render('mm' + Math.random().toString(36).slice(2), src); if (!dead) { setSvg(r.svg); setErr(null) } } catch (e) { if (!dead) { setErr(String((e as Error).message).split('\n').slice(0, 3).join(' ')); setSvg('') } } }, 400); return () => { dead = true; clearTimeout(t) } }, [src, big])
   const apply = () => { try { const p = parseMermaid(src), pos = layout(p.nodes, p.edges, p.dir === 'LR' ? 'LR' : p.dir === 'BT' ? 'BT' : p.dir === 'RL' ? 'RL' : 'TB'); load(p.nodes.map(n => ({ ...n, x: pos[n.id].x, y: pos[n.id].y, w: Math.max(n.w, n.text.length * 8 + 40) })), p.edges, { replace: true }); dirty.current = false; patch(d => { delete d.mermaidSource }); say(p.warnings.length ? `Imported with ${p.warnings.length} note(s): ${p.warnings[0]}` : 'Diagram updated from code') } catch (e) { patch(d => { d.mermaidSource = src }); say((e as Error).message) } }
   return <><div className="head"><h3>Mermaid code</h3><button className="primary" onClick={apply}>Apply to canvas</button></div>
-    <textarea spellCheck={false} value={src} onChange={e => { dirty.current = true; setSrc(e.target.value) }} aria-label="Mermaid source" />
-    {err ? <div className="issue error">{err}</div> : <div className="issue info">Syntax OK. {dirty.current ? 'Press Apply to update the canvas.' : 'Canvas edits update this code live.'}</div>}
+    <textarea spellCheck={false} wrap="off" value={src} onChange={e => { dirty.current = true; setSrc(e.target.value) }} aria-label="Mermaid source" />
+    {big ? <div className="issue">Live preview and syntax check are off for very large code (over 20,000 characters) to keep the app fast. Apply still works.</div> : err ? <div className="issue error">{err}</div> : <div className="issue info">Syntax OK. {dirty.current ? 'Press Apply to update the canvas.' : 'Canvas edits update this code live.'}</div>}
     <div className="row" style={{ justifyContent: 'flex-start' }}>{dirty.current && <button onClick={() => { dirty.current = false; setSrc(gen) }}>Reset from canvas</button>}<button onClick={() => navigator.clipboard.writeText(src).then(() => say('Copied'))}>Copy</button></div>
     {svg && <div className="log" style={{ maxHeight: 260, background: 'var(--surface)' }} dangerouslySetInnerHTML={{ __html: svg }} />}</>
 }
@@ -99,7 +103,9 @@ export function ExportPanel() {
     <label>PNG scale<select value={scale} onChange={e => setScale(+e.target.value)}><option value={1}>1x</option><option value={2}>2x</option><option value={4}>4x (high resolution)</option></select></label>
     <div className="grid2"><button onClick={run(async () => download(nm + '.png', await svgToPng(svg(), scale)))}>PNG</button><button onClick={run(() => download(nm + '.svg', svg(), 'image/svg+xml'))}>SVG</button>
       <button onClick={run(() => printPdf(svg()))}>PDF (print)</button><button onClick={run(() => download(nm + '.meedraw.json', JSON.stringify(doc, null, 1), 'application/json'))}>Project JSON</button>
-      <button onClick={run(() => download(nm + '.mmd', toMermaid(doc.nodes, doc.edges)))}>Mermaid</button><button onClick={run(() => download(nm + '.md', toMarkdown(doc)))}>Documentation</button><button onClick={run(() => download(nm + '.csv', toCsv(doc), 'text/csv'))}>CSV edges</button></div></>
+      <button onClick={run(() => download(nm + '.mmd', toMermaid(doc.nodes, doc.edges)))}>Mermaid</button><button onClick={run(() => download(nm + '.md', toMarkdown(doc)))}>Documentation</button><button onClick={run(() => download(nm + '.csv', toCsv(doc), 'text/csv'))}>CSV edges</button><button onClick={run(() => download(nm + '.dot', toDot(doc.nodes, doc.edges)))}>Graphviz DOT</button></div>
+    <h3 style={{ marginTop: 10 }}>Import</h3><p className="dim">Project JSON, Mermaid (.mmd or Markdown), Graphviz (.dot), PlantUML (.puml) or CSV edge list.</p>
+    <label className="btnlike">Choose file<input hidden type="file" accept=".json,.mmd,.md,.dot,.gv,.puml,.plantuml,.csv,.txt" onChange={ev => { const input = ev.target, f = input.files?.[0]; run(async () => { if (!f) return; if (f.size > 5e6) throw new Error('File is larger than 5 MB'); const t = await f.text(); if (/\.json$/i.test(f.name)) { const d = validateDoc(JSON.parse(t)); useStore.getState().load(d.nodes, d.edges); say(`Added ${d.nodes.length} objects from the project file`); return } const r = importText(f.name, t), pos = layout(r.nodes, r.edges, 'TB'); useStore.getState().load(r.nodes.map(n => ({ ...n, x: pos[n.id].x, y: pos[n.id].y, w: Math.max(n.w, n.text.length * 8 + 40) })), r.edges); say(`${r.format}: added ${r.nodes.length} objects, ${r.edges.length} connections${r.warnings.length ? '. ' + r.warnings[0] : ''}`) })().finally(() => { input.value = '' }) }} /></label></>
 }
 export function Settings() {
   const [p, setP] = useState(getPrefs()), up = (x: Partial<typeof p>) => { setP({ ...p, ...x }); setPrefs(x) }
@@ -107,4 +113,16 @@ export function Settings() {
     <label>Accent colour<input type="color" value={p.accent} onChange={e => up({ accent: e.target.value })} /></label><label>Grid colour<input type="color" value={p.grid || '#c4c8e0'} onChange={e => up({ grid: e.target.value })} /></label>
     <button onClick={() => up({ theme: 'system', accent: '#4f46e5', grid: '' })}>Reset to defaults</button>
     <h3 style={{ marginTop: 14 }}>Privacy</h3><p className="dim">Projects are stored in this browser (IndexedDB), not encrypted, and never uploaded. AI is off unless you add a provider.</p></>
+}
+
+export function AgentsPanel() {
+  const { doc, patch, say } = useStore(), [props, setProps] = useState<{ agent: string; p: Proposal }[]>([]), [log, setLog] = useState(readLog())
+  const run = (id: string) => { const a = AGENTS.find(x => x.id === id)!, out = a.run(doc); logAgent({ agent: a.name, action: 'run', what: `${out.length} proposal(s)`, project: doc.name }); setProps(p => [...p.filter(x => x.agent !== a.name), ...out.map(o => ({ agent: a.name, p: o }))]); setLog(readLog()) }
+  const apply = (x: { agent: string; p: Proposal }) => { patch(d => x.p.apply!(d), true); logAgent({ agent: x.agent, action: 'apply', what: x.p.title, project: doc.name }); setProps(l => l.filter(y => y !== x)); setLog(readLog()); say('Applied. Undo brings it back') }
+  const dismiss = (x: { agent: string; p: Proposal }) => { logAgent({ agent: x.agent, action: 'dismiss', what: x.p.title, project: doc.name }); setProps(l => l.filter(y => y !== x)); setLog(readLog()) }
+  return <><h3>Agents</h3><p className="dim">Agents read your diagram and only suggest. Nothing changes until you press Apply, and every Apply can be undone.</p>
+    {AGENTS.map(a => <div key={a.id} className="issue info"><b>{a.name}</b><br /><small>{a.description}</small><br /><button onClick={() => run(a.id)}>Run</button></div>)}
+    {props.map(x => <div key={x.p.id} className="issue"><small className="dim">{x.agent}</small><br /><b>{x.p.title}</b><br /><small>{x.p.detail}</small>
+      {x.p.output && <textarea readOnly style={{ minHeight: 120 }} value={x.p.output} />}<div className="row" style={{ justifyContent: 'flex-start', marginTop: 4 }}>{x.p.apply && <button className="primary" onClick={() => apply(x)}>Apply</button>}{x.p.output && <button onClick={() => navigator.clipboard.writeText(x.p.output!).then(() => say('Copied'))}>Copy</button>}<button onClick={() => dismiss(x)}>Dismiss</button></div></div>)}
+    <h3>Audit log</h3><div className="log">{log.length ? [...log].reverse().slice(0, 30).map((l, i) => <div key={i}>{new Date(l.at).toLocaleTimeString()} {l.agent}: {l.action} {l.what}</div>) : 'Nothing yet'}</div></>
 }

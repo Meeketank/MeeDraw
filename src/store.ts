@@ -68,7 +68,7 @@ export const useStore = create<S>((set, get) => {
       get().say(made ? `Converted ${made} sketch${made > 1 ? 'es' : ''}. Originals are hidden, not deleted` : 'No shapes recognised. Try Make solid lines instead') },
     solidifySketches: given => { const s = get(), X = ids(s, given ?? (s.sel.length ? s.sel : s.doc.strokes.filter(t => !t.hidden && !t.solid).map(t => t.id)))
       edit(d => { d.strokes = d.strokes.map(t => X.has(t.id) && !t.solid ? solidify(t) : t) }); get().say('Lines are now solid and straight') },
-    load: (nodes, edges, o) => { edit(d => { if (o?.replace) { d.nodes = []; d.edges = [] } d.nodes.push(...nodes); d.edges.push(...edges) }); set({ sel: nodes.map(n => n.id) }) },
+    load: (nodes, edges, o) => { edit(d => { if (o?.replace) { d.nodes = []; d.edges = [] } d.nodes.push(...nodes); d.edges.push(...edges) }); set({ sel: nodes.map(n => n.id) }); setTimeout(() => window.dispatchEvent(new Event('md-fit')), 60) },
     say: t => { set({ toast: t }); clearTimeout(toastT); toastT = setTimeout(() => set({ toast: null }), 3200) },
     setPanel: panel => set({ panel: get().panel === panel ? null : panel }),
     checkpoint: async (name, auto = false) => { await saveVersion({ vid: uid(), docId: get().doc.id, name, at: Date.now(), doc: structuredClone(get().doc), auto }); if (!auto) get().say('Checkpoint saved') },

@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { useStore, type Tool } from '../store'
 import { useUi } from './ui'
 import { Canvas2D } from './Canvas2D'
-import { Inspector, CodePanel, RunPanel, ReviewPanel, AiPanel, VersionsPanel, ExportPanel, Settings } from './Panels'
+import { Inspector, CodePanel, RunPanel, ReviewPanel, AiPanel, VersionsPanel, ExportPanel, Settings, AgentsPanel } from './Panels'
+import { Present } from './Present'
 import { Mark } from './Logo'
 import { imageToStrokes } from '../engine/exporters'
 import { webglOk } from '../three/gl'
@@ -11,13 +12,13 @@ import type { LayoutKind } from '../engine/layout'
 
 const Studio = lazy(() => import('../three/Studio').then(m => ({ default: m.Studio })))
 const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['hand', 'Pan', 'H'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'N'], ['marker', 'Marker', 'M'], ['highlighter', 'Highlight', 'L'], ['eraser', 'Eraser', 'E'],
-  ['process', 'Box', 'R'], ['decision', 'Decision', 'D'], ['start', 'Start/End', 'S'], ['database', 'Database', 'B'], ['service', 'Service', ''], ['io', 'Input/Output', ''], ['note', 'Note', ''], ['text', 'Text', 'T'], ['connect', 'Connect', 'C']]
+  ['frame', 'Lane', 'F'], ['process', 'Box', 'R'], ['decision', 'Decision', 'D'], ['start', 'Start/End', 'S'], ['database', 'Database', 'B'], ['service', 'Service', ''], ['io', 'Input/Output', ''], ['note', 'Note', ''], ['text', 'Text', 'T'], ['connect', 'Connect', 'C']]
 const COLORS = ['#4f46e5', '#22d3ee', '#10b981', '#f59e0b', '#ef6a5b', '#ec4899', '#1a1b2e', '#ffffff']
 const LAYOUTS: [LayoutKind, string][] = [['TB', 'Top to bottom'], ['LR', 'Left to right'], ['BT', 'Bottom to top'], ['RL', 'Right to left'], ['radial', 'Radial'], ['circular', 'Circular'], ['grid', 'Grid'], ['force', 'Force directed']]
-const PANELS: [string, string][] = [['props', 'Properties'], ['code', 'Code'], ['run', 'Run'], ['review', 'Review'], ['ai', 'Describe'], ['versions', 'Versions'], ['export', 'Export'], ['settings', 'Settings']]
+const PANELS: [string, string][] = [['props', 'Properties'], ['code', 'Code'], ['run', 'Run'], ['review', 'Review'], ['agents', 'Agents'], ['ai', 'Describe'], ['versions', 'Versions'], ['export', 'Export'], ['settings', 'Settings']]
 
 export function Editor() {
-  const S = useStore(), { doc, mode, tool, saved, panel, pen } = S, hl = useUi(s => s.hl), [palette, setPalette] = useState(false), [help, setHelp] = useState(false), [focus, setFocus] = useState(false), gl = webglOk()
+  const S = useStore(), { doc, mode, tool, saved, panel, pen } = S, hl = useUi(s => s.hl), [palette, setPalette] = useState(false), [help, setHelp] = useState(false), [present, setPresent] = useState(false), [focus, setFocus] = useState(false), gl = webglOk()
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return
@@ -32,17 +33,17 @@ export function Editor() {
   }, [])
   useEffect(() => { const t = setInterval(() => { const s = useStore.getState(); if (s.undo.length) s.checkpoint('Auto', true) }, 120000); return () => clearInterval(t) }, [])
   const cmds: [string, string, () => void][] = [['Undo', 'Ctrl+Z', S.doUndo], ['Redo', 'Ctrl+Shift+Z', S.doRedo], ['Make beautiful', '', S.makeBeautiful], ['Pencil sketches to shapes', '', () => S.convertSketches()], ['Make pencil lines solid', '', () => S.solidifySketches()],
-    ['Switch to 3D', '', () => S.setMode('3d')], ['Switch to 2D', '', () => S.setMode('2d')], ...LAYOUTS.map(([k, n]) => [`Layout: ${n}`, '', () => S.autoLayout(k)] as [string, string, () => void]),
+    ['Present', '', () => setPresent(true)], ['Switch to 3D', '', () => S.setMode('3d')], ['Switch to 2D', '', () => S.setMode('2d')], ...LAYOUTS.map(([k, n]) => [`Layout: ${n}`, '', () => S.autoLayout(k)] as [string, string, () => void]),
     ...PANELS.map(([k, n]) => [`Open ${n}`, '', () => S.setPanel(k)] as [string, string, () => void]), ['Fit to screen', '', () => window.dispatchEvent(new Event('md-fit'))], ['Save checkpoint', '', () => S.checkpoint('Checkpoint')], ['Home', '', () => S.go('home')], ['Keyboard shortcuts', '?', () => setHelp(true)],
     ['Toggle dark mode', '', () => setPrefs({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' })], ['Toggle grid', '', () => S.flags({ grid: !S.grid })]]
   const pickImage = async (f: File) => { try { S.say('Tracing…'); const pts = await imageToStrokes(f, { threshold: 128 }); if (!pts.length) return S.say('No dark lines found. Try a clearer photo on plain paper'); S.patch(d => { const bx = 0; pts.forEach(p => { p.pts = p.pts.map(q => [q[0] + bx, q[1]]) }); d.strokes.push(...pts) }, true); S.select(pts.map(p => p.id)); S.say(`Traced ${pts.length} line${pts.length > 1 ? 's' : ''}. Try Pencil to shapes`) } catch (e) { S.say((e as Error).message) } }
-  const side = panel ?? (S.sel.length ? 'props' : null), body = { props: <Inspector />, code: <CodePanel />, run: <RunPanel />, review: <ReviewPanel />, ai: <AiPanel />, versions: <VersionsPanel />, export: <ExportPanel />, settings: <Settings /> }[side ?? 'props']
+  const side = panel ?? (S.sel.length ? 'props' : null), body = { props: <Inspector />, code: <CodePanel />, run: <RunPanel />, review: <ReviewPanel />, agents: <AgentsPanel />, ai: <AiPanel />, versions: <VersionsPanel />, export: <ExportPanel />, settings: <Settings /> }[side ?? 'props']
   return <div className="editor">
     <div className="top"><button className="ghost" onClick={() => S.go('home')} aria-label="Home"><Mark size={22} /></button>
       <input className="name" value={doc.name} aria-label="Project name" onChange={e => S.patch(d => { d.name = e.target.value })} /><span className="dim" style={{ fontSize: 12 }}>{saved === 'saved' ? 'Saved' : saved === 'saving' ? 'Saving…' : 'Save failed'}</span><span className="sep" />
       <button onClick={S.doUndo} disabled={!S.undo.length} title="Undo (Ctrl+Z)">Undo</button><button onClick={S.doRedo} disabled={!S.redo.length}>Redo</button><span className="sep" />
       <button className={mode === '2d' ? 'on' : ''} onClick={() => S.setMode('2d')}>2D</button><button className={mode === '3d' ? 'on' : ''} onClick={() => S.setMode('3d')} disabled={!gl} title={gl ? '' : 'WebGL is not available, staying in 2D'}>3D</button><span className="sep" />
-      <button onClick={S.makeBeautiful} disabled={!doc.nodes.length}>Make beautiful</button>
+      <button onClick={() => setPresent(true)} disabled={!doc.nodes.length}>Present</button><button onClick={S.makeBeautiful} disabled={!doc.nodes.length}>Make beautiful</button>
       <select aria-label="Auto layout" value="" onChange={e => { if (e.target.value) S.autoLayout(e.target.value as LayoutKind) }}><option value="">Layout…</option>{LAYOUTS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
       <button className="desk" onClick={() => setPalette(true)}>Commands</button><span style={{ flex: 1 }} />
       {PANELS.map(([k, n]) => <button key={k} className={'desk' + (panel === k ? ' on' : '')} onClick={() => S.setPanel(k)}>{n}</button>)}
@@ -60,6 +61,7 @@ export function Editor() {
       {mode === '2d' ? <><Canvas2D highlight={hl} />{!doc.nodes.length && !doc.strokes.length && <Empty />}</> : <Suspense fallback={<div className="empty"><div>Loading 3D engine…</div></div>}>{doc.nodes.length ? <Studio focus={null} /> : <div className="empty"><div>Nothing to show in 3D yet. Add objects in 2D first.</div></div>}</Suspense>}</div>
       {side && !focus && <aside className="side" aria-label="Side panel"><button className="mob ghost" style={{ alignSelf: 'flex-end' }} onClick={() => { S.setPanel(null); S.select([]) }}>Close</button>{body}</aside>}</div>
     <div className="status"><span>{doc.nodes.length} objects</span><span>{doc.edges.length} connections</span><span>{S.sel.length} selected</span><span style={{ flex: 1 }} /><button className="ghost" style={{ padding: 0 }} onClick={() => setFocus(f => !f)}>{focus ? 'Show panels' : 'Focus'}</button><button className="ghost" style={{ padding: 0 }} onClick={() => setHelp(true)}>Shortcuts (?)</button></div>
+    {present && <Present close={() => setPresent(false)} />}
     {palette && <Palette cmds={cmds} close={() => setPalette(false)} />}
     {help && <div className="modal" onClick={() => setHelp(false)}><div className="box" onClick={e => e.stopPropagation()}><h3>Keyboard shortcuts</h3>
       {[...TOOLS.filter(t => t[2]).map(t => [t[1], t[2]]), ['Undo / Redo', 'Ctrl+Z / Ctrl+Shift+Z'], ['Copy / Paste / Duplicate', 'Ctrl+C / V / D'], ['Select all', 'Ctrl+A'], ['Delete', 'Del'], ['Pan', 'Hold Space and drag'], ['Zoom', 'Wheel or pinch'], ['Commands', 'Ctrl+K'], ['Rename', 'Double click'], ['Deselect', 'Esc']].map(([a, b]) => <div key={a} className="cmd"><span>{a}</span><kbd>{b}</kbd></div>)}<button onClick={() => setHelp(false)}>Close</button></div></div>}
