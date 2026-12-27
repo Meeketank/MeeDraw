@@ -6,3 +6,4 @@ First release: 2D editor, pencil to shapes, Mermaid, simulation, 3D studio, expo
 
 ## Unreleased
 - Google sign-in (shared MeeBuilds profile), Google Drive save, auto sync, three-way merge, sharing by email or link. See docs/SYNC.md.
+- Shape library: triangle, parallelogram, pentagon, star, cross, document via Inspector Shape picker.

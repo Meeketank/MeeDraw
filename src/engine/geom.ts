@@ -39,3 +39,18 @@ export function distToStroke(pts: number[][], p: number[]) {
     m = Math.min(m, Math.hypot(p[0] - (a[0] + t * (b[0] - a[0])), p[1] - (a[1] + t * (b[1] - a[1])))) }
   return m
 }
+
+/** Polygon outline for the extra library shapes, or null for shapes drawn another way. */
+export function polyPoints(shape: string, x: number, y: number, w: number, h: number): string | null {
+  const cx = x + w / 2, cy = y + h / 2, r = (a: number[][]) => a.map(p => p.join(',')).join(' ')
+  switch (shape) {
+    case 'triangle': return r([[cx, y], [x + w, y + h], [x, y + h]])
+    case 'para': return r([[x + w * 0.18, y], [x + w, y], [x + w * 0.82, y + h], [x, y + h]])
+    case 'pent': return r([[cx, y], [x + w, y + h * 0.38], [x + w * 0.81, y + h], [x + w * 0.19, y + h], [x, y + h * 0.38]])
+    case 'cross': { const a = w / 3, b = h / 3; return r([[x + a, y], [x + 2 * a, y], [x + 2 * a, y + b], [x + w, y + b], [x + w, y + 2 * b], [x + 2 * a, y + 2 * b], [x + 2 * a, y + h], [x + a, y + h], [x + a, y + 2 * b], [x, y + 2 * b], [x, y + b], [x + a, y + b]]) }
+    case 'star': return r(Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? 0.42 : 1; return [+(cx + Math.cos(a) * w / 2 * k).toFixed(1), +(cy + Math.sin(a) * h / 2 * k).toFixed(1)] }))
+    case 'doc': return null
+    default: return null
+  }
+}
+export const docPath = (x: number, y: number, w: number, h: number) => `M${x},${y} h${w} v${h - 10} q${-w / 4},-14 ${-w / 2},0 t${-w / 2},0 z`

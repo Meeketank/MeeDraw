@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { useStore } from '../store'
 import { mkNode, uid, type DNode, type Kind, type PenTool } from '../engine/types'
-import { edgePath, strokePath, nodeInRect, distToStroke } from '../engine/geom'
+import { polyPoints, docPath, edgePath, strokePath, nodeInRect, distToStroke } from '../engine/geom'
 
 export const PEN_TOOLS: PenTool[] = ['pen', 'pencil', 'marker', 'highlighter']
 const SHAPE_TOOLS: Kind[] = ['frame', 'process', 'start', 'decision', 'io', 'database', 'service', 'actor', 'cloud', 'note', 'text']
@@ -145,6 +145,8 @@ export function NodeView({ n, sel, hl, lod }: { n: DNode; sel: boolean; hl?: str
     case 'hex': shape = <polygon points={`${x + 18},${y} ${x + w - 18},${y} ${x + w},${cy} ${x + w - 18},${y + h} ${x + 18},${y + h} ${x},${cy}`} />; break
     case 'cylinder': shape = <g><path d={`M${x},${y + 12} v${h - 24} a${w / 2},12 0 0 0 ${w},0 v${-(h - 24)}`} /><ellipse cx={cx} cy={y + 12} rx={w / 2} ry={12} /></g>; break
     case 'frame': return <g className="node"><rect x={x} y={y} width={w} height={h} rx={10} fill="var(--accent)" fillOpacity={0.05} stroke={stroke} strokeWidth={sw} strokeDasharray="7 5" /><rect x={x} y={y} width={w} height={26} rx={10} fill="var(--accent)" fillOpacity={0.14} stroke="none" /><text x={x + 12} y={y + 17} fontSize="13" fontWeight={700} fill="var(--fg)" stroke="none">{n.text}</text></g>
+    case 'doc': shape = <path d={docPath(x, y, w, h)} />; break
+    case 'triangle': case 'para': case 'pent': case 'cross': case 'star': shape = <polygon points={polyPoints(n.shape, x, y, w, h)!} />; break
     case 'text': shape = <rect x={x} y={y} width={w} height={h} fill="none" stroke="none" />; break
     default: shape = <rect x={x} y={y} width={w} height={h} rx={n.shape === 'note' ? 2 : 8} />
   }

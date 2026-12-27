@@ -98,3 +98,14 @@ describe('agents', () => {
   })
   it('layout advisor and docs agent', () => { const d = emptyDoc(); const p = parseMermaid('flowchart TD\nA-->B\nB-->C'); d.nodes = p.nodes; d.edges = p.edges; expect(AGENTS[1].run(d)[0].apply).toBeTypeOf('function'); expect(AGENTS[2].run(d)[0].output).toMatch(/^# /) })
 })
+
+import { polyPoints } from '../src/engine/geom'
+import { toSvg } from '../src/engine/exporters'
+import { mkNode as mk } from '../src/engine/types'
+describe('library shapes', () => {
+  it('draw and export every extra shape', () => {
+    for (const s of ['triangle', 'para', 'pent', 'cross', 'star']) expect(polyPoints(s, 0, 0, 100, 60)!.split(' ').length).toBeGreaterThan(2)
+    const d = emptyDoc(); for (const s of ['triangle', 'star', 'doc', 'cross']) { const n = mk('process', 0, 0, s); n.shape = s as never; d.nodes.push(n) }
+    const svg = toSvg(d); expect((svg.match(/<polygon/g) ?? []).length).toBe(3); expect(svg).toContain('<path')
+  })
+})

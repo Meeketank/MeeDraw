@@ -1,5 +1,5 @@
 export type Kind = 'process' | 'start' | 'end' | 'decision' | 'io' | 'service' | 'database' | 'queue' | 'actor' | 'cloud' | 'note' | 'text' | 'frame'
-export type Shape = 'rect' | 'round' | 'ellipse' | 'diamond' | 'cylinder' | 'note' | 'text' | 'hex' | 'frame'
+export type Shape = 'rect' | 'round' | 'ellipse' | 'diamond' | 'cylinder' | 'note' | 'text' | 'hex' | 'frame' | 'triangle' | 'para' | 'star' | 'doc' | 'cross' | 'pent'
 export interface DNode { id: string; kind: Kind; shape: Shape; x: number; y: number; w: number; h: number; text: string; fill?: string; stroke?: string; layer?: number; locked?: boolean; notes?: string }
 export interface DEdge { id: string; from: string; to: string; label?: string; dashed?: boolean; route?: 'straight' | 'curve' | 'orth'; arrow?: boolean }
 export type PenTool = 'pen' | 'pencil' | 'marker' | 'highlighter'

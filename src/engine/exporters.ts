@@ -1,5 +1,5 @@
 import type { Doc, DNode } from './types'
-import { edgePath, strokePath } from './geom'
+import { polyPoints, docPath, edgePath, strokePath } from './geom'
 import { toMermaid } from './mermaid'
 import { sanitizeSvgText } from './storage'
 import { lint } from './lint'
@@ -35,6 +35,8 @@ function nodeSvg(n: DNode, c: { node: string; st: string; fg: string }): string 
   else if (n.shape === 'diamond') s = `<polygon points="${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}" ${a}/>`
   else if (n.shape === 'hex') s = `<polygon points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${cy} ${x + w - 18},${y + h} ${x + 18},${y + h} ${x},${cy}" ${a}/>`
   else if (n.shape === 'cylinder') s = `<path d="M${x},${y + 12} v${h - 24} a${w / 2},12 0 0 0 ${w},0 v${-(h - 24)}" ${a}/><ellipse cx="${cx}" cy="${y + 12}" rx="${w / 2}" ry="12" ${a}/>`
+  else if (n.shape === 'doc') s = `<path d="${docPath(x, y, w, h)}" ${a}/>`
+  else if (polyPoints(n.shape, x, y, w, h)) s = `<polygon points="${polyPoints(n.shape, x, y, w, h)}" ${a}/>`
   else s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n.shape === 'round' ? Math.min(h / 2, 30) : 8}" ${a}/>`
   return s + `<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="14" font-weight="500" fill="${c.fg}">${sanitizeSvgText(n.text)}</text>`
 }
