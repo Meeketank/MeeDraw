@@ -5,6 +5,7 @@ import { mkNode, emptyDoc } from '../src/engine/types'
 let remote: Doc, rev = 1, uploads = 0
 vi.mock('../src/cloud/drive', () => ({
   DriveError: class extends Error { kind = 'other' },
+  savePreview: async () => undefined,
   getMeta: async () => ({ id: 'f', name: 'x', headRevisionId: 'r' + rev, canEdit: true, lastModifyingUser: { displayName: 'Sam', me: false } }),
   download: async () => structuredClone(remote),
   updateFile: async (_: string, d: Doc) => { remote = structuredClone(d); rev++; uploads++; return { id: 'f', name: 'x', headRevisionId: 'r' + rev, canEdit: true } },
