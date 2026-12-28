@@ -23,6 +23,7 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
   const [cam, setCam] = useState({ x: 200, y: 120, k: 1 }), camRef = useRef(cam); camRef.current = cam
   const drag = useRef<Drag | null>(null), live = useRef<number[][] | null>(null)
   const [, force] = useState(0), [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; w: number[]; id: string | null } | null>(null)
   const [linkTo, setLinkTo] = useState<number[] | null>(null), [editing, setEditing] = useState<string | null>(null)
   const pointers = useRef(new Map<number, [number, number]>()), pinch = useRef<{ d: number; k: number } | null>(null), space = useRef(false)
 
@@ -37,7 +38,9 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
   useEffect(() => { const el = ref.current!; const w = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(), c = camRef.current
       if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 50 && !e.deltaX) { const k = Math.min(4, Math.max(0.1, c.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)))), mx = e.clientX - r.left, my = e.clientY - r.top; setCam({ k, x: mx - ((mx - c.x) / c.k) * k, y: my - ((my - c.y) / c.k) * k }) }
       else setCam({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }) }
-    el.addEventListener('wheel', w, { passive: false }); return () => el.removeEventListener('wheel', w) }, [])
+    const g = (e: Event) => e.preventDefault()  // Safari pinch: zoom the drawing, not the page
+    el.addEventListener('wheel', w, { passive: false }); el.addEventListener('gesturestart', g); el.addEventListener('gesturechange', g); return () => { el.removeEventListener('wheel', w); el.removeEventListener('gesturestart', g); el.removeEventListener('gesturechange', g) } }, [])
+  useEffect(() => { if (!menu) return; const k = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null); addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [menu])
   useEffect(() => { (window as unknown as { __md: unknown }).__md = { fit: () => fit() } })
   function fit() { const n = st.getState().doc.nodes; if (!n.length || !ref.current) return; const r = ref.current.getBoundingClientRect()
     const x0 = Math.min(...n.map(a => a.x)), y0 = Math.min(...n.map(a => a.y)), x1 = Math.max(...n.map(a => a.x + a.w)), y1 = Math.max(...n.map(a => a.y + a.h)), k = Math.min(1.5, Math.min((r.width - 80) / (x1 - x0), (r.height - 80) / (y1 - y0)))
@@ -107,8 +110,9 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
   const editedNode = editing ? doc.nodes.find(n => n.id === editing) : null
   const selNode = sel.length === 1 ? doc.nodes.find(n => n.id === sel[0]) : null
   const cursor = tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
-  return (
+  return (<>
     <svg ref={ref} className="canvas" style={{ cursor, touchAction: 'none' }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+      onContextMenu={e => { e.preventDefault(); const w = toWorld(e), n = nodeAt(w), S = st.getState(); if (n && !S.sel.includes(n.id)) S.select([n.id]); setMenu({ x: Math.min(e.clientX, innerWidth - 190), y: Math.min(e.clientY, innerHeight - 330), w, id: n?.id ?? null }) }}
       onDoubleClick={e => { const n = nodeAt(toWorld(e)); if (n) { st.getState().select([n.id]); setEditing(n.id) } }}>
       <defs>
         <pattern id="gridp" width={20 * cam.k} height={20 * cam.k} patternUnits="userSpaceOnUse" x={cam.x} y={cam.y}><circle cx="1" cy="1" r="1" fill="var(--grid)" /></pattern>
@@ -132,7 +136,26 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
             onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setEditing(null); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() } }} /></foreignObject>}
       </g>
     </svg>
-  )
+    {menu && <CanvasMenu m={menu} close={() => setMenu(null)} edit={setEditing} fit={fit} />}
+  </>)
+}
+type Menu = { x: number; y: number; w: number[]; id: string | null }
+function CanvasMenu({ m, close, edit, fit }: { m: Menu; close: () => void; edit: (id: string) => void; fit: () => void }) {
+  const S = useStore(), n = S.doc.nodes.find(x => x.id === m.id), many = S.sel.length > 0
+  const run = (f: () => void) => () => { f(); close() }
+  const order = (front: boolean) => S.patch(d => { const ids = new Set(S.sel); const a = d.nodes.filter(x => ids.has(x.id)), b = d.nodes.filter(x => !ids.has(x.id)); d.nodes = front ? [...b, ...a] : [...a, ...b] }, true)
+  type It = [string, () => void, boolean?, string?] | 'sep'
+  const items: It[] = many ? [
+    ...(n && n.kind !== 'table' ? [['Edit text', run(() => edit(n.id))] as It] : []),
+    ['Copy', run(S.copy), false, 'Ctrl+C'], ['Cut', run(() => { S.copy(); S.remove() }), false, 'Ctrl+X'], ['Paste', run(S.paste), !S.clip, 'Ctrl+V'], ['Duplicate', run(S.duplicate), false, 'Ctrl+D'], 'sep',
+    ['Bring to front', run(() => order(true))], ['Send to back', run(() => order(false))],
+    ...(n ? [[n.locked ? 'Unlock' : 'Lock', run(() => S.patch(d => { const x = d.nodes.find(q => q.id === n.id)!; x.locked = !x.locked }, true))] as It] : []), 'sep',
+    ['Delete', run(S.remove), false, 'Del']] : [
+    ['Paste here', run(() => { S.paste() }), !S.clip, 'Ctrl+V'], ['Add box here', run(() => { const b = mkNode('process', m.w[0] - 70, m.w[1] - 30); S.addNode(b); S.select([b.id]); edit(b.id) })],
+    ['Select all', run(() => S.select([...S.doc.nodes.map(x => x.id), ...S.doc.strokes.map(x => x.id)])), false, 'Ctrl+A'], 'sep',
+    ['Fit view', run(fit)], ['Tidy layout', run(() => S.autoLayout('TB')), S.doc.nodes.length < 2], ['Undo', run(S.doUndo), false, 'Ctrl+Z'], ['Redo', run(S.doRedo), false, 'Ctrl+Y']]
+  return <><div className="cm-back" onPointerDown={close} onContextMenu={e => { e.preventDefault(); close() }} /><div className="cmenu" role="menu" style={{ left: m.x, top: m.y }}>
+    {items.map((it, i) => it === 'sep' ? <hr key={i} /> : <button key={i} role="menuitem" disabled={it[2]} onClick={it[1]}>{it[0]}{it[3] && <kbd>{it[3]}</kbd>}</button>)}</div></>
 }
 export function NodeView({ n, sel, hl, lod }: { n: DNode; sel: boolean; hl?: string; lod?: boolean }) {
   const stroke = hl ?? (sel ? 'var(--accent)' : n.stroke ?? 'var(--node-stroke)'), fill = n.fill ?? (n.kind === 'note' ? 'var(--note)' : 'var(--node)'), sw = sel || hl ? 2.8 : 1.6

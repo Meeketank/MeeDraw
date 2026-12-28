@@ -15,6 +15,8 @@ class Boundary extends Component<{ children: ReactNode }, { err: Error | null }>
 export function App() {
   const screen = useStore(s => s.screen), go = useStore(s => s.go)
   useEffect(() => { const t = setTimeout(() => { if (useStore.getState().screen === 'splash') go('home') }, 2300); return () => clearTimeout(t) }, [go])
+  // the browser's own right-click menu never shows, except inside text fields (cut, copy, paste there)
+  useEffect(() => { const h = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('input,textarea,[contenteditable]')) e.preventDefault() }; addEventListener('contextmenu', h); return () => removeEventListener('contextmenu', h) }, [])
   const status = useAccount(s => s.status)
   useEffect(() => { useAccount.getState().start(); startSync() }, [])
   // a link like /?drive=<file id>: open it once signed in; a file shared with you needs Google's chooser once
