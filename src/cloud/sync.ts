@@ -3,7 +3,7 @@
 import { create } from 'zustand'
 import { useStore } from '../store'
 import { useAccount } from './account'
-import { createFile, updateFile, getMeta, download, DriveError, type Meta } from './drive'
+import { createFile, updateFile, getMeta, download, savePreview, DriveError, type Meta } from './drive'
 import { mergeDocs, sameContent } from '../engine/merge'
 import { saveDoc } from '../engine/storage'
 import type { Doc } from '../engine/types'
@@ -35,7 +35,7 @@ export async function syncNow(): Promise<void> {
     const who = m.lastModifyingUser && !m.lastModifyingUser.me ? m.lastModifyingUser.displayName : ''
     if (m.headRevisionId !== rev) { const remote = await download(link.fileId), r = mergeDocs(base, local, remote); incoming = r.incoming; conflicts = r.conflicts; if (!sameContent(r.doc, local)) { useStore.getState().adopt(r.doc); local = doc() } base = remote; rev = m.headRevisionId }
     const needUpload = !base || !sameContent(local, base)
-    if (needUpload && m.canEdit) { m = await updateFile(link.fileId, local); base = structuredClone(local); rev = m.headRevisionId }
+    if (needUpload && m.canEdit) { m = await updateFile(link.fileId, local); void savePreview(link.fileId, local); base = structuredClone(local); rev = m.headRevisionId }
     const next: Link = { fileId: link.fileId, rev, canEdit: !!m.canEdit, base }; saveLink(local.id, next); backoff = 0
     set({ link: next, state: m.canEdit ? 'synced' : 'readonly', at: Date.now(), msg: m.canEdit ? '' : 'View only. Your edits stay on this device.', note: incoming ? `Merged ${incoming} change${incoming > 1 ? 's' : ''} from ${who || 'someone else'}${conflicts ? `. ${conflicts} object${conflicts > 1 ? 's were' : ' was'} edited by both of you, yours were kept` : ''}.` : '' })
   } catch (e) { fail(e) } finally { busy = false; if (again) { again = false; void syncNow() } }
@@ -50,7 +50,7 @@ export function start(): void {
 export function attach(d: Doc) { const l = readLink(d.id); set({ link: l, state: l ? 'idle' : 'off', msg: '', note: '' }); if (l) void syncNow() }
 export async function saveToDrive() {
   set({ state: 'syncing', msg: 'Saving to Google Drive…' }); const d = doc()
-  try { const m = await createFile(d), l: Link = { fileId: m.id, rev: m.headRevisionId, canEdit: true, base: structuredClone(d) }; saveLink(d.id, l); set({ link: l, state: 'synced', at: Date.now(), msg: '' }) } catch (e) { fail(e) }
+  try { const m = await createFile(d); void savePreview(m.id, d); const l: Link = { fileId: m.id, rev: m.headRevisionId, canEdit: true, base: structuredClone(d) }; saveLink(d.id, l); set({ link: l, state: 'synced', at: Date.now(), msg: '' }) } catch (e) { fail(e) }
 }
 export function unlink() { const d = doc(); saveLink(d.id, null); set({ link: null, state: 'off', msg: '', note: '' }) }
 /** Open a Drive project as a new local copy that stays linked to the Drive file. */

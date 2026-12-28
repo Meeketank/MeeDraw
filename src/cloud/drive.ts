@@ -45,7 +45,7 @@ export const fileName = (d: Doc) => `${d.name.replace(/[\\/:*?"<>|]+/g, '_').tri
 const body = (d: Doc) => JSON.stringify({ ...d, mermaidSource: undefined })
 
 export async function createFile(d: Doc): Promise<Meta> {
-  const b = '----md' + Math.random().toString(36).slice(2), md = JSON.stringify({ name: fileName(d), mimeType: PROJECT_MIME })
+  const b = '----md' + Math.random().toString(36).slice(2), md = JSON.stringify({ name: fileName(d), mimeType: PROJECT_MIME, appProperties: { app: 'meedraw' } })
   const r = await call(`${UP}/files?uploadType=multipart&fields=${FIELDS}`, { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${b}` }, body: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${md}\r\n--${b}\r\nContent-Type: ${PROJECT_MIME}\r\n\r\n${body(d)}\r\n--${b}--` })
   return meta(await r.json())
 }
@@ -79,4 +79,17 @@ export async function pickFile(fileId?: string): Promise<string | null> {
   const tok = await driveToken(), view = new P.DocsView(); view.setMimeTypes(PROJECT_MIME + ',application/octet-stream,application/json'); if (fileId) view.setFileIds?.(fileId)
   return new Promise(res => { const b = new P.PickerBuilder() as unknown as { setOAuthToken(t: string): typeof b; setAppId(a: string): typeof b; setDeveloperKey(k: string): typeof b; addView(v: unknown): typeof b; setCallback(f: (d: { action: string; docs?: { id: string }[] }) => void): typeof b; build(): { setVisible(b: boolean): void } }
     b.setOAuthToken(tok).setAppId(PROJECT_NUMBER).setDeveloperKey(pickerKey()).addView(view).setCallback(d => { if (d.action === P.Action.PICKED) res(d.docs?.[0]?.id ?? null); else if (d.action === P.Action.CANCEL) res(null) }).build().setVisible(true) })
+}
+
+/** A PNG of the diagram kept in Drive (tagged kind=preview, src=<project file id>) so MeeSlide, MeeDoc and the other MeeBuilds
+ *  Applications can insert it and send "Edit" back here. Replaced on every upload. Best effort: the project itself is already saved. */
+export async function savePreview(src: string, d: Doc): Promise<void> {
+  try {
+    const { toSvg, svgToPng } = await import('../engine/exporters'), png = await svgToPng(toSvg(d, { pad: 24 }), 2)
+    const q = encodeURIComponent(`appProperties has { key='app' and value='meedraw' } and appProperties has { key='kind' and value='preview' } and appProperties has { key='src' and value='${src.replace(/[^\w-]/g, '')}' } and trashed=false`)
+    const old = ((await (await call(`${API}/files?q=${q}&fields=files(id)`)).json()).files?.[0]?.id) as string | undefined
+    const md = JSON.stringify({ name: `${d.name || 'Diagram'}.png`, appProperties: { app: 'meedraw', kind: 'preview', src } }), b = '----mp' + Math.random().toString(36).slice(2)
+    const form = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${md}\r\n--${b}\r\nContent-Type: image/png\r\n\r\n`, png, `\r\n--${b}--`])
+    await call(`${UP}/files${old ? '/' + old : ''}?uploadType=multipart&fields=id`, { method: old ? 'PATCH' : 'POST', headers: { 'content-type': `multipart/related; boundary=${b}` }, body: form })
+  } catch { /* retried on the next upload */ }
 }

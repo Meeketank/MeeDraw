@@ -21,7 +21,7 @@ export function App() {
   useEffect(() => { useAccount.getState().start(); startSync() }, [])
   // a link like /?drive=<file id>: open it once signed in; a file shared with you needs Google's chooser once
   useEffect(() => {
-    const id = new URLSearchParams(location.search).get('drive'); if (!id || status === 'idle' || status === 'loading') return
+    const id = (new URLSearchParams(location.search).get('drive') ?? new URLSearchParams(location.search).get('open')); if (!id || status === 'idle' || status === 'loading') return
     if (status !== 'in') { useStore.getState().say('Sign in with Google to open the shared project.'); return }
     history.replaceState(null, '', location.pathname); void (async () => { if (await openFromDrive(id)) return; try { const p = await pickFile(id); if (p) await openFromDrive(p) } catch (e) { useStore.getState().say((e as Error).message) } })()
   }, [status])
