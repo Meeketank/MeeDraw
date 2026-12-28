@@ -17,5 +17,5 @@ export const PROJECT_NUMBER = '308875272962'
 export const PROJECT_MIME = 'application/x-meedraw-project'
 export const MEE_APPS = [
   ['MeeBI', 'https://meebi.meeket.in', 'Spreadsheets and analytics'], ['MeeForms', 'https://meeforms.meeket.in', 'Forms, quizzes and surveys'], ['MeeSite', 'https://meesite.meeket.in', 'Website builder'],
-  ['MeeCut', 'https://meecut.meeket.in', 'Video editor'], ['MeePDF', 'https://meepdf.meeket.in', 'PDF tools'], ['MeeBG', 'https://meebg.meeket.in', 'Background remover'], ['MeeDwell', 'https://meedwell.meeket.in', 'Home design studio'],
+  ['MeeCut', 'https://meecut.meeket.in', 'Video editor'], ['MeePDF', 'https://meepdf.meeket.in', 'PDF tools'], ['MeeBG', 'https://meebg.meeket.in', 'Background remover'], ['MeeDwell', 'https://meedwell.meeket.in', 'Home design studio'], ['MeePic', 'https://meepic.meeket.in', 'Photo editor'], ['MeeDoc', 'https://meedoc.meeket.in', 'Documents'], ['MeeSlide', 'https://meeslide.meeket.in', 'Presentations'],
 ] as const
