@@ -1,10 +1,10 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { useStore } from '../store'
 import { mkNode, uid, type DNode, type Kind, type PenTool } from '../engine/types'
-import { polyPoints, docPath, edgePath, strokePath, nodeInRect, distToStroke } from '../engine/geom'
+import { tableRows, polyPoints, docPath, edgePath, strokePath, nodeInRect, distToStroke } from '../engine/geom'
 
 export const PEN_TOOLS: PenTool[] = ['pen', 'pencil', 'marker', 'highlighter']
-const SHAPE_TOOLS: Kind[] = ['frame', 'process', 'start', 'decision', 'io', 'database', 'service', 'actor', 'cloud', 'note', 'text']
+const SHAPE_TOOLS: Kind[] = ['frame', 'process', 'start', 'decision', 'io', 'database', 'service', 'actor', 'cloud', 'note', 'text', 'table']
 const pw = (t: PenTool, s: number) => (t === 'pencil' ? Math.max(1, s * 0.6) : t === 'marker' ? s * 2.2 : t === 'highlighter' ? s * 5 : s)
 const po = (t: PenTool) => (t === 'highlighter' ? 0.35 : t === 'pencil' ? 0.8 : 1)
 
@@ -54,7 +54,7 @@ export function Canvas2D({ highlight }: { highlight: Record<string, string> }) {
     if (t === 'hand') { drag.current = { t: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y }; return }
     if (PEN_TOOLS.includes(t as PenTool)) { const id = uid(); S.mark(); live.current = [[...p, e.pressure || 0.5]]; drag.current = { t: 'draw', id }; force(n => n + 1); return }
     if (t === 'eraser') { S.mark(); drag.current = { t: 'erase' }; eraseAt(p); return }
-    if (SHAPE_TOOLS.includes(t as Kind)) { const k = t as Kind, n = mkNode(k, snapV(p[0] - 70), snapV(p[1] - 30)); S.addNode(n); S.setTool('select'); S.select([n.id]); setEditing(n.id); return }
+    if (SHAPE_TOOLS.includes(t as Kind)) { const k = t as Kind, n = mkNode(k, snapV(p[0] - 70), snapV(p[1] - 30)); S.addNode(n); S.setTool('select'); S.select([n.id]); if (k !== 'table') setEditing(n.id); return }
     if (t === 'connect') { const n = nodeAt(p); if (n) { drag.current = { t: 'link', from: n.id }; setLinkTo(p) } return }
     // select tool
     const hitStroke = doc.strokes.find(s => !s.hidden && distToStroke(s.pts, p) < Math.max(6, pw(s.tool, s.size) / 2 + 3) / camRef.current.k)
@@ -147,6 +147,10 @@ export function NodeView({ n, sel, hl, lod }: { n: DNode; sel: boolean; hl?: str
     case 'frame': return <g className="node"><rect x={x} y={y} width={w} height={h} rx={10} fill="var(--accent)" fillOpacity={0.05} stroke={stroke} strokeWidth={sw} strokeDasharray="7 5" /><rect x={x} y={y} width={w} height={26} rx={10} fill="var(--accent)" fillOpacity={0.14} stroke="none" /><text x={x + 12} y={y + 17} fontSize="13" fontWeight={700} fill="var(--fg)" stroke="none">{n.text}</text></g>
     case 'doc': shape = <path d={docPath(x, y, w, h)} />; break
     case 'triangle': case 'para': case 'pent': case 'cross': case 'star': shape = <polygon points={polyPoints(n.shape, x, y, w, h)!} />; break
+    case 'table': { const { title, rows, cols } = tableRows(n.text), rh = (h - 28) / Math.max(1, rows.length), cw = w / cols
+      return <g className="node" fill={fill} stroke={stroke} strokeWidth={sw}><rect x={x} y={y} width={w} height={h} rx={6} /><rect x={x} y={y} width={w} height={28} rx={6} fill="var(--accent)" fillOpacity={0.18} />
+        {!lod && <><text x={x + 10} y={y + 19} fontSize="13" fontWeight={700} fill="var(--fg)" stroke="none">{title}</text>
+          {rows.map((r, i) => <g key={i}><line x1={x} x2={x + w} y1={y + 28 + i * rh} y2={y + 28 + i * rh} strokeOpacity={0.5} />{r.map((c, j) => <text key={j} x={x + j * cw + 10} y={y + 28 + i * rh + rh / 2 + 4} fontSize="12" fill="var(--fg)" stroke="none">{c}</text>)}</g>)}</>}</g> }
     case 'text': shape = <rect x={x} y={y} width={w} height={h} fill="none" stroke="none" />; break
     default: shape = <rect x={x} y={y} width={w} height={h} rx={n.shape === 'note' ? 2 : 8} />
   }

@@ -1,5 +1,5 @@
 import type { Doc, DNode } from './types'
-import { polyPoints, docPath, edgePath, strokePath } from './geom'
+import { tableRows, polyPoints, docPath, edgePath, strokePath } from './geom'
 import { toMermaid } from './mermaid'
 import { sanitizeSvgText } from './storage'
 import { lint } from './lint'
@@ -31,6 +31,8 @@ function nodeSvg(n: DNode, c: { node: string; st: string; fg: string }): string 
   const { x, y, w, h } = n, cx = x + w / 2, cy = y + h / 2, a = `fill="${n.shape === 'text' ? 'none' : n.fill ?? c.node}" stroke="${n.shape === 'text' ? 'none' : n.stroke ?? c.st}" stroke-width="1.6"`
   let s = ''
   if (n.shape === 'frame') return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="none" stroke="${n.stroke ?? c.st}" stroke-dasharray="7 5"/><text x="${x + 12}" y="${y + 18}" font-size="13" font-weight="700" fill="${c.fg}">${sanitizeSvgText(n.text)}</text>`
+  if (n.shape === 'table') { const { title, rows, cols } = tableRows(n.text), rh = (h - 28) / Math.max(1, rows.length), cw = w / cols
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" ${a}/><rect x="${x}" y="${y}" width="${w}" height="28" rx="6" fill="${c.st}" fill-opacity=".18"/><text x="${x + 10}" y="${y + 19}" font-size="13" font-weight="700" fill="${c.fg}">${sanitizeSvgText(title)}</text>` + rows.map((r, i) => `<line x1="${x}" x2="${x + w}" y1="${y + 28 + i * rh}" y2="${y + 28 + i * rh}" stroke="${c.st}" stroke-opacity=".5"/>` + r.map((t, j) => `<text x="${x + j * cw + 10}" y="${y + 28 + i * rh + rh / 2 + 4}" font-size="12" fill="${c.fg}">${sanitizeSvgText(t)}</text>`).join('')).join('') }
   if (n.shape === 'ellipse') s = `<ellipse cx="${cx}" cy="${cy}" rx="${w / 2}" ry="${h / 2}" ${a}/>`
   else if (n.shape === 'diamond') s = `<polygon points="${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}" ${a}/>`
   else if (n.shape === 'hex') s = `<polygon points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${cy} ${x + w - 18},${y + h} ${x + 18},${y + h} ${x},${cy}" ${a}/>`

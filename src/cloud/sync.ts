@@ -32,11 +32,11 @@ export async function syncNow(): Promise<void> {
   if (busy) { again = true; return } busy = true; set({ state: 'syncing', msg: 'Syncing…' })
   try {
     let local = doc(), base = link.base, rev = link.rev, m: Meta = await getMeta(link.fileId), incoming = 0, conflicts = 0
+    const who = m.lastModifyingUser && !m.lastModifyingUser.me ? m.lastModifyingUser.displayName : ''
     if (m.headRevisionId !== rev) { const remote = await download(link.fileId), r = mergeDocs(base, local, remote); incoming = r.incoming; conflicts = r.conflicts; if (!sameContent(r.doc, local)) { useStore.getState().adopt(r.doc); local = doc() } base = remote; rev = m.headRevisionId }
     const needUpload = !base || !sameContent(local, base)
     if (needUpload && m.canEdit) { m = await updateFile(link.fileId, local); base = structuredClone(local); rev = m.headRevisionId }
     const next: Link = { fileId: link.fileId, rev, canEdit: !!m.canEdit, base }; saveLink(local.id, next); backoff = 0
-    const who = m.lastModifyingUser && !m.lastModifyingUser.me ? m.lastModifyingUser.displayName : ''
     set({ link: next, state: m.canEdit ? 'synced' : 'readonly', at: Date.now(), msg: m.canEdit ? '' : 'View only. Your edits stay on this device.', note: incoming ? `Merged ${incoming} change${incoming > 1 ? 's' : ''} from ${who || 'someone else'}${conflicts ? `. ${conflicts} object${conflicts > 1 ? 's were' : ' was'} edited by both of you, yours were kept` : ''}.` : '' })
   } catch (e) { fail(e) } finally { busy = false; if (again) { again = false; void syncNow() } }
 }

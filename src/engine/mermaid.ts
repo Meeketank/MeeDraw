@@ -1,16 +1,25 @@
 // Own parser for the flowchart subset (round-trips); the real mermaid library renders/validates in the UI.
 import type { DNode, DEdge, Kind } from './types'
 import { mkNode, uid } from './types'
+import { parseOther } from './diagrams'
+import { layout } from './layout'
+/** Positions parsed objects: sequence diagrams keep their own spots, the rest are laid out. Tables keep their size. */
+export function placed(p: { nodes: DNode[]; edges: DEdge[]; dir?: string; keep?: boolean }): DNode[] {
+  if (p.keep) return p.nodes
+  const pos = layout(p.nodes, p.edges, p.dir === 'LR' ? 'LR' : p.dir === 'BT' ? 'BT' : p.dir === 'RL' ? 'RL' : 'TB', p.edges.some(e => e.label) ? 120 : 60)
+  return p.nodes.map(n => ({ ...n, x: pos[n.id].x, y: pos[n.id].y, w: n.kind === 'table' ? n.w : Math.max(n.w, n.text.length * 8 + 40) }))
+}
 const SH: [RegExp, Kind, string, string][] = [
   [/^\(\[(.*)\]\)$/, 'start', '([', '])'], [/^\[\((.*)\)\]$/, 'database', '[(', ')]'], [/^\(\((.*)\)\)$/, 'cloud', '((', '))'],
   [/^\{\{(.*)\}\}$/, 'io', '{{', '}}'], [/^\{(.*)\}$/, 'decision', '{', '}'], [/^\((.*)\)$/, 'service', '(', ')'], [/^\[\/(.*)\/\]$/, 'io', '[/', '/]'], [/^\[(.*)\]$/, 'process', '[', ']']]
-export interface Parsed { nodes: DNode[]; edges: DEdge[]; dir: string; warnings: string[] }
+export interface Parsed { nodes: DNode[]; edges: DEdge[]; dir: string; warnings: string[]; keep?: boolean }
 export function parseMermaid(src: string): Parsed {
+  const other = parseOther(src); if (other) return other
   const nodes = new Map<string, DNode>(), edges: DEdge[] = [], warnings: string[] = []
   const lines = src.replace(/%%.*$/gm, '').split(/\n|;/).map(l => l.trim()).filter(Boolean)
   const head = lines.shift() ?? ''
   const hm = head.match(/^(?:flowchart|graph)\s*(TB|TD|BT|LR|RL)?/i)
-  if (!hm) throw new Error('Only flowchart/graph diagrams can be edited visually. Other types are kept as source.')
+  if (!hm) throw new Error('Flowchart, sequence, class and ER diagrams can be edited visually. Other types (gantt, pie, ...) are kept as source.')
   const dir = (hm[1] || 'TD').toUpperCase()
   const ref = (s: string): string => {
     const m = s.trim().match(/^([\w.-]+)\s*(.*)$/); if (!m) throw new Error(`Cannot read "${s}"`)
@@ -26,14 +35,14 @@ export function parseMermaid(src: string): Parsed {
     // parts: n, op, label, n, op, label, n ...
     if (parts.length === 1) { ref(parts[0]); continue }
     let prev = ref(parts[0])
-    for (let i = 1; i < parts.length; i += 3) { const op = parts[i], label = parts[i + 1], to = ref(parts[i + 2]); edges.push({ id: uid(), from: prev, to, label: label?.trim() || undefined, dashed: op === '-.->', arrow: op !== '---' }); prev = to }
+    for (let i = 1; i < parts.length; i += 3) { const op = parts[i], label = parts[i + 1], to = ref(parts[i + 2]); edges.push({ id: uid(), from: prev, to, label: label?.trim().replace(/^"|"$/g, '') || undefined, dashed: op === '-.->', arrow: op !== '---' }); prev = to }
   }
   return { nodes: [...nodes.values()], edges, dir, warnings }
 }
 export function toMermaid(nodes: DNode[], edges: DEdge[], dir = 'TD'): string {
   const out = [`flowchart ${dir}`], idOf = new Map<string, string>()
   nodes.forEach((n, i) => idOf.set(n.id, /^[A-Za-z_][\w]*$/.test(n.id) ? n.id : 'n' + i))
-  for (const n of nodes.filter(n => n.kind !== 'frame')) { const [, , o, c] = SH.find(s => s[1] === n.kind) ?? SH[SH.length - 1]; out.push(`  ${idOf.get(n.id)}${o}${(n.text || ' ').replace(/[\[\]{}()|"]/g, ' ')}${c}`) }
-  for (const e of edges) { const a = idOf.get(e.from), b = idOf.get(e.to); if (!a || !b) continue; out.push(`  ${a} ${e.dashed ? '-.->' : e.arrow === false ? '---' : '-->'}${e.label ? `|${e.label.replace(/\|/g, '/')}|` : ''} ${b}`) }
+  for (const n of nodes.filter(n => n.kind !== 'frame')) { const [, , o, c] = SH.find(s => s[1] === n.kind) ?? SH[SH.length - 1]; out.push(`  ${idOf.get(n.id)}${o}${(n.text || ' ').replace(/\n/g, ' / ').replace(/[\[\]{}()|"]/g, ' ')}${c}`) }
+  for (const e of edges) { const a = idOf.get(e.from), b = idOf.get(e.to); if (!a || !b) continue; out.push(`  ${a} ${e.dashed ? '-.->' : e.arrow === false ? '---' : '-->'}${e.label ? `|"${e.label.replace(/[|"]/g, '/')}"|` : ''} ${b}`) }
   return out.join('\n')
 }

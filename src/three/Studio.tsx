@@ -8,7 +8,7 @@ import { buildScene } from '../engine/spatial'
 import type { DNode, Kind } from '../engine/types'
 
 const COL: Partial<Record<Kind, number>> = { start: 0x10b981, end: 0xef6a5b, decision: 0xf59e0b, database: 0x06b6d4, service: 0x6366f1, queue: 0x8b5cf6, io: 0x14b8a6, actor: 0xec4899, cloud: 0x38bdf8, note: 0xfde68a, process: 0x5b6cf0 }
-const KIND_WORD: Record<Kind, string> = { start: 'Start', end: 'End', decision: 'Decision', database: 'Database', service: 'Service', queue: 'Queue', io: 'Input / output', actor: 'Person or client', cloud: 'External system', note: 'Note', process: 'Step', text: 'Label', frame: 'Lane' }
+const KIND_WORD: Record<Kind, string> = { start: 'Start', end: 'End', decision: 'Decision', database: 'Database', service: 'Service', queue: 'Queue', io: 'Input / output', actor: 'Person or client', cloud: 'External system', note: 'Note', process: 'Step', text: 'Label', frame: 'Lane', table: 'Table' }
 function sprite(text: string, w: number, bg: string | null, fg = '#fff', big = false) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!
   if (bg) { g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, 504, 120, 28); g.fill() }

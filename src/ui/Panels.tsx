@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { useUi } from './ui'
-import { parseMermaid, toMermaid } from '../engine/mermaid'
+import { parseMermaid, toMermaid, placed } from '../engine/mermaid'
 import { layout } from '../engine/layout'
 import { lint } from '../engine/lint'
 import { simulate, type SimResult } from '../engine/sim'
@@ -16,15 +16,17 @@ import { useAccount } from '../cloud/account'
 import { useSync, saveToDrive, unlink, syncNow, openFromDrive } from '../cloud/sync'
 import { listMine, listPeople, shareWith, unshare, shareLink, linkDrive, pickFile, type Meta, type Perm } from '../cloud/drive'
 import { AGENTS, logAgent, readLog, type Proposal } from '../engine/agents'
+import { tableSize } from '../engine/geom'
 import { importText, toDot } from '../engine/importers'
 
-const KINDS: Kind[] = ['frame', 'process', 'start', 'end', 'decision', 'io', 'service', 'database', 'queue', 'actor', 'cloud', 'note', 'text']
+const KINDS: Kind[] = ['frame', 'process', 'start', 'end', 'decision', 'io', 'service', 'database', 'queue', 'actor', 'cloud', 'note', 'text', 'table']
 export function Inspector() {
   const { doc, sel, patch } = useStore(), n = sel.length === 1 ? doc.nodes.find(x => x.id === sel[0]) : null, e = sel.length === 1 ? doc.edges.find(x => x.id === sel[0]) : null
   const st = sel.length === 1 ? doc.strokes.find(x => x.id === sel[0]) : null
   if (!sel.length) return <><h3>Properties</h3><p className="dim">Select an object to edit it. Double click to rename. Drag the cyan dot on a selected shape to connect it. Drag the corner to resize.</p></>
   if (n) { const set = (p: Partial<typeof n>) => patch(d => { Object.assign(d.nodes.find(x => x.id === n.id)!, p) }, true)
     return <><h3>Object</h3><label>Text<textarea style={{ minHeight: 60, fontFamily: 'inherit' }} value={n.text} onChange={ev => patch(d => { d.nodes.find(x => x.id === n.id)!.text = ev.target.value })} /></label>
+      {n.kind === 'table' && <label>Table (title, then one row per line, cells split by |)<textarea style={{ minHeight: 90, fontFamily: 'monospace' }} value={n.text} onChange={ev => { const [w, h] = tableSize(ev.target.value); set({ text: ev.target.value, w, h }) }} /></label>}
       <label>Speaker notes<textarea style={{ minHeight: 50, fontFamily: 'inherit' }} placeholder="Shown in presentation mode" value={n.notes ?? ''} onChange={ev => patch(d => { d.nodes.find(x => x.id === n.id)!.notes = ev.target.value })} /></label>
       <label>Type<select value={n.kind} onChange={ev => set({ kind: ev.target.value as Kind })}>{KINDS.map(k => <option key={k}>{k}</option>)}</select></label>
       <label>Shape<select value={n.shape} onChange={ev => set({ shape: ev.target.value as never })}>{[['rect', 'Rectangle'], ['round', 'Rounded'], ['ellipse', 'Ellipse'], ['diamond', 'Diamond'], ['hex', 'Hexagon'], ['cylinder', 'Cylinder'], ['triangle', 'Triangle'], ['para', 'Parallelogram'], ['pent', 'Pentagon'], ['star', 'Star'], ['cross', 'Cross'], ['doc', 'Document']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -44,7 +46,7 @@ export function CodePanel() {
   useEffect(() => { if (!dirty.current) setSrc(gen) }, [gen])
   const big = src.length > 20000
   useEffect(() => { if (big) { setSvg(''); setErr(null); return } let dead = false; const t = setTimeout(async () => { try { const m = (await import('mermaid')).default; m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default' }); await m.parse(src); const r = await m.render('mm' + Math.random().toString(36).slice(2), src); if (!dead) { setSvg(r.svg); setErr(null) } } catch (e) { if (!dead) { setErr(String((e as Error).message).split('\n').slice(0, 3).join(' ')); setSvg('') } } }, 400); return () => { dead = true; clearTimeout(t) } }, [src, big])
-  const apply = () => { try { const p = parseMermaid(src), pos = layout(p.nodes, p.edges, p.dir === 'LR' ? 'LR' : p.dir === 'BT' ? 'BT' : p.dir === 'RL' ? 'RL' : 'TB'); load(p.nodes.map(n => ({ ...n, x: pos[n.id].x, y: pos[n.id].y, w: Math.max(n.w, n.text.length * 8 + 40) })), p.edges, { replace: true }); dirty.current = false; patch(d => { delete d.mermaidSource }); say(p.warnings.length ? `Imported with ${p.warnings.length} note(s): ${p.warnings[0]}` : 'Diagram updated from code') } catch (e) { patch(d => { d.mermaidSource = src }); say((e as Error).message) } }
+  const apply = () => { try { const p = parseMermaid(src); load(placed(p), p.edges, { replace: true }); dirty.current = false; patch(d => { delete d.mermaidSource }); say(p.warnings.length ? `Imported with ${p.warnings.length} note(s): ${p.warnings[0]}` : 'Diagram updated from code') } catch (e) { patch(d => { d.mermaidSource = src }); say((e as Error).message) } }
   return <><div className="head"><h3>Mermaid code</h3><button className="primary" onClick={apply}>Apply to canvas</button></div>
     <textarea spellCheck={false} wrap="off" value={src} onChange={e => { dirty.current = true; setSrc(e.target.value) }} aria-label="Mermaid source" />
     {big ? <div className="issue">Live preview and syntax check are off for very large code (over 20,000 characters) to keep the app fast. Apply still works.</div> : err ? <div className="issue error">{err}</div> : <div className="issue info">Syntax OK. {dirty.current ? 'Press Apply to update the canvas.' : 'Canvas edits update this code live.'}</div>}
@@ -109,7 +111,7 @@ export function ExportPanel() {
       <button onClick={run(() => printPdf(svg()))}>PDF (print)</button><button onClick={run(() => download(nm + '.meedraw.json', JSON.stringify(doc, null, 1), 'application/json'))}>Project JSON</button>
       <button onClick={run(() => download(nm + '.mmd', toMermaid(doc.nodes, doc.edges)))}>Mermaid</button><button onClick={run(() => download(nm + '.md', toMarkdown(doc)))}>Documentation</button><button onClick={run(() => download(nm + '.csv', toCsv(doc), 'text/csv'))}>CSV edges</button><button onClick={run(() => download(nm + '.dot', toDot(doc.nodes, doc.edges)))}>Graphviz DOT</button></div>
     <h3 style={{ marginTop: 10 }}>Import</h3><p className="dim">Project JSON, Mermaid (.mmd or Markdown), Graphviz (.dot), PlantUML (.puml) or CSV edge list.</p>
-    <label className="btnlike">Choose file<input hidden type="file" accept=".json,.mmd,.md,.dot,.gv,.puml,.plantuml,.csv,.txt" onChange={ev => { const input = ev.target, f = input.files?.[0]; run(async () => { if (!f) return; if (f.size > 5e6) throw new Error('File is larger than 5 MB'); const t = await f.text(); if (/\.json$/i.test(f.name)) { const d = validateDoc(JSON.parse(t)); useStore.getState().load(d.nodes, d.edges); say(`Added ${d.nodes.length} objects from the project file`); return } const r = importText(f.name, t), pos = layout(r.nodes, r.edges, 'TB'); useStore.getState().load(r.nodes.map(n => ({ ...n, x: pos[n.id].x, y: pos[n.id].y, w: Math.max(n.w, n.text.length * 8 + 40) })), r.edges); say(`${r.format}: added ${r.nodes.length} objects, ${r.edges.length} connections${r.warnings.length ? '. ' + r.warnings[0] : ''}`) })().finally(() => { input.value = '' }) }} /></label></>
+    <label className="btnlike">Choose file<input hidden type="file" accept=".json,.mmd,.md,.dot,.gv,.puml,.plantuml,.csv,.txt" onChange={ev => { const input = ev.target, f = input.files?.[0]; run(async () => { if (!f) return; if (f.size > 5e6) throw new Error('File is larger than 5 MB'); const t = await f.text(); if (/\.json$/i.test(f.name)) { const d = validateDoc(JSON.parse(t)); useStore.getState().load(d.nodes, d.edges); say(`Added ${d.nodes.length} objects from the project file`); return } const r = importText(f.name, t); useStore.getState().load(placed(r), r.edges); say(`${r.format}: added ${r.nodes.length} objects, ${r.edges.length} connections${r.warnings.length ? '. ' + r.warnings[0] : ''}`) })().finally(() => { input.value = '' }) }} /></label></>
 }
 export function Settings() {
   const [p, setP] = useState(getPrefs()), up = (x: Partial<typeof p>) => { setP({ ...p, ...x }); setPrefs(x) }

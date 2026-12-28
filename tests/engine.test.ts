@@ -44,7 +44,7 @@ describe('mermaid', () => {
   const src = 'flowchart TD\n A([Start]) --> B{Is ok?}\n B -->|Yes| C[Do it]\n B -->|No| D[(Store)]\n C --> E([End])'
   it('parses', () => { const p = parseMermaid(src); expect(p.nodes).toHaveLength(5); expect(p.edges).toHaveLength(4); expect(p.nodes.find(n => n.id === 'B')!.kind).toBe('decision'); expect(p.edges[1].label).toBe('Yes') })
   it('round trips', () => { const a = parseMermaid(src), b = parseMermaid(toMermaid(a.nodes, a.edges)); expect(b.nodes.map(n => [n.id, n.kind, n.text])).toEqual(a.nodes.map(n => [n.id, n.kind, n.text])); expect(b.edges.map(e => [e.from, e.to, e.label])).toEqual(a.edges.map(e => [e.from, e.to, e.label])) })
-  it('rejects non-flowchart with a helpful error', () => expect(() => parseMermaid('sequenceDiagram\nA->>B: hi')).toThrow(/kept as source/))
+  it('rejects non-flowchart with a helpful error', () => expect(() => parseMermaid('gantt\ntitle x')).toThrow(/kept as source/))
   it('chains', () => expect(parseMermaid('graph LR\nA-->B-->C').edges).toHaveLength(2))
 })
 describe('simulation', () => {
@@ -107,5 +107,23 @@ describe('library shapes', () => {
     for (const s of ['triangle', 'para', 'pent', 'cross', 'star']) expect(polyPoints(s, 0, 0, 100, 60)!.split(' ').length).toBeGreaterThan(2)
     const d = emptyDoc(); for (const s of ['triangle', 'star', 'doc', 'cross']) { const n = mk('process', 0, 0, s); n.shape = s as never; d.nodes.push(n) }
     const svg = toSvg(d); expect((svg.match(/<polygon/g) ?? []).length).toBe(3); expect(svg).toContain('<path')
+  })
+})
+
+import { placed } from '../src/engine/mermaid'
+describe('other diagram types', () => {
+  it('reads ER as tables', () => {
+    const p = parseMermaid('erDiagram\n CUSTOMER ||--o{ ORDER : places\n CUSTOMER {\n  string name\n  int id PK\n }')
+    expect(p.nodes.map(n => n.kind)).toEqual(['table', 'table']); expect(p.nodes[0].text).toContain('int | id | PK'); expect(p.edges[0].label).toBe('places (1 to many)')
+    expect(placed(p)[0].w).toBe(p.nodes[0].w)
+  })
+  it('reads class diagrams with inheritance direction', () => {
+    const p = parseMermaid('classDiagram\n class Animal {\n +name\n +eat()\n }\n Animal <|-- Dog\n Dog : +bark()')
+    expect(p.edges[0]).toMatchObject({ from: 'Dog', to: 'Animal' }); expect(p.nodes.find(n => n.id === 'Dog')!.text).toContain('+bark()')
+  })
+  it('reads sequence diagrams with lifelines and ordered messages', () => {
+    const p = parseMermaid('sequenceDiagram\n participant A as Alice\n A->>B: hi\n B-->>A: ok\n A->>A: think')
+    expect(p.keep).toBe(true); expect(p.edges.filter(e => e.label).map(e => e.label)).toEqual(['hi', 'ok', 'think'])
+    const ys = p.nodes.filter(n => n.w === 12).map(n => n.y); expect(ys[0]).toBe(ys[1]); expect(ys[2]).toBeGreaterThan(ys[0])
   })
 })

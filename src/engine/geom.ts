@@ -54,3 +54,13 @@ export function polyPoints(shape: string, x: number, y: number, w: number, h: nu
   }
 }
 export const docPath = (x: number, y: number, w: number, h: number) => `M${x},${y} h${w} v${h - 10} q${-w / 4},-14 ${-w / 2},0 t${-w / 2},0 z`
+
+/** Table text: first line is the title, other lines are rows, cells split by "|". */
+export function tableRows(text: string): { title: string; rows: string[][]; cols: number } {
+  const [title = '', ...rest] = text.split('\n'), rows = rest.map(r => r.split('|').map(c => c.trim())), cols = Math.max(1, ...rows.map(r => r.length))
+  return { title, rows, cols }
+}
+export function tableSize(text: string): [number, number] {
+  const { title, rows, cols } = tableRows(text), widths = Array.from({ length: cols }, (_, c) => Math.max(...rows.map(r => (r[c] ?? '').length), 3))
+  return [Math.max(title.length * 9 + 24, widths.reduce((a, b) => a + b * 8 + 16, 0)), 28 + Math.max(1, rows.length) * 22]
+}

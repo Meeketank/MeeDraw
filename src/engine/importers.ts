@@ -2,7 +2,7 @@
 import type { DNode, DEdge } from './types'
 import { mkNode, uid, type Kind } from './types'
 import { parseMermaid } from './mermaid'
-export interface Imported { nodes: DNode[]; edges: DEdge[]; warnings: string[]; format: string }
+export interface Imported { nodes: DNode[]; edges: DEdge[]; warnings: string[]; format: string; keep?: boolean; dir?: string }
 function graph() { const nodes = new Map<string, DNode>(), edges: DEdge[] = []
   const node = (key: string, text?: string, kind?: Kind) => { let n = nodes.get(key); if (!n) { n = mkNode(kind ?? 'process', 0, 0, text ?? key); n.id = key.replace(/[^\w]/g, '_') + '_' + nodes.size; nodes.set(key, n) } else if (text) n.text = text; if (kind) { const m = mkNode(kind, 0, 0); n.kind = kind; n.shape = m.shape } return n }
   const link = (a: DNode, b: DNode, label?: string, dashed?: boolean) => edges.push({ id: uid(), from: a.id, to: b.id, label, dashed, arrow: true })
@@ -57,5 +57,5 @@ export function importText(name: string, text: string): Imported {
   if (/\.csv$/.test(n)) return parseCsvEdges(text)
   if (/\.(puml|plantuml)$/.test(n) || /@startuml/i.test(text)) return parsePlantUml(text)
   const fence = text.match(/```mermaid\s*([\s\S]*?)```/), src = fence ? fence[1] : text, p = parseMermaid(src)
-  return { nodes: p.nodes, edges: p.edges, warnings: p.warnings, format: 'Mermaid' }
+  return { nodes: p.nodes, edges: p.edges, warnings: p.warnings, format: 'Mermaid', keep: p.keep, dir: p.dir }
 }
